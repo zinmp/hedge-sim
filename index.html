@@ -53,9 +53,9 @@ body.drag .wrap { outline: 2px dashed var(--s1); outline-offset: -8px; border-ra
   padding: 6px 10px; min-width: 0; max-width: 100%;
 }
 .gitform input:focus-visible, .lnform input:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
-#lnPass { width: 170px; }
-.tabs { display: inline-flex; align-self: flex-start; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; background: var(--surface); }
-.tabs button { font: inherit; font-size: 13px; padding: 7px 18px; border: 0; background: none; color: var(--ink-2); cursor: pointer; }
+#lnPass, #tlPass { width: 170px; }
+.tabs { display: inline-flex; align-self: flex-start; max-width: 100%; overflow-x: auto; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
+.tabs button { font: inherit; font-size: 13px; padding: 7px 18px; border: 0; background: none; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
 .tabs button[aria-selected="true"] { background: var(--ink); color: var(--surface); }
 .tabs button:focus-visible { outline: 2px solid var(--s1); outline-offset: -2px; }
 #viewLearn .panel, .lnsub { display: flex; flex-direction: column; gap: 12px; }
@@ -73,8 +73,7 @@ body.drag .wrap { outline: 2px dashed var(--s1); outline-offset: -8px; border-ra
 .cap { margin: 0; font-size: 12.5px; color: var(--muted); }
 .sumlist { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 7px; font-size: 14.5px; line-height: 1.6; }
 .fig { display: flex; flex-direction: column; gap: 6px; }
-.lntabs { max-width: 100%; overflow-x: auto; }
-.lntabs button { white-space: nowrap; padding: 7px 16px; }
+.lntabs button { padding: 7px 16px; }
 .goal { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; font-size: 13.5px; line-height: 1.6; }
 .goal dt { color: var(--muted); font-size: 12.5px; padding-top: 1px; }
 .goal dd { margin: 0; }
@@ -102,6 +101,11 @@ select {
   font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 5px;
   padding: 6px 28px 6px 10px; max-width: 100%;
 }
+.inl { display: flex; align-items: center; gap: 8px; }
+.hint { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.chk { display: inline-flex; align-items: center; gap: 7px; height: 34px; font-size: 13px; color: var(--ink-2); cursor: pointer; }
+.chk input { margin: 0; width: 15px; height: 15px; accent-color: var(--s1); }
+.chk input:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
 .slider { display: flex; align-items: center; gap: 10px; height: 34px; }
 .slider input { width: 132px; max-width: 46vw; accent-color: var(--s1); }
 .slider output { min-width: 56px; text-align: right; font-size: 13px; }
@@ -145,6 +149,8 @@ tr.pick td { background: var(--pick); font-weight: 600; }
 tr.pick td:first-child { box-shadow: -8px 0 0 var(--pick); }
 tr.pick td:last-child { box-shadow: 8px 0 0 var(--pick); }
 tr.sum td { border-top: 1px solid var(--rule); border-bottom: 0; font-weight: 600; }
+tr.sep td { border-top: 1px solid var(--rule); }
+tr.oos td { background: var(--pick); }
 .scroll { max-height: 348px; overflow: auto; }
 .scroll thead th { position: sticky; top: 0; background: var(--surface); }
 .btn {
@@ -197,6 +203,7 @@ tr.gap td { color: var(--muted); text-align: center; }
   <nav class="tabs" role="tablist" aria-label="화면">
     <button type="button" role="tab" id="tabSim" aria-selected="true">시뮬레이터</button>
     <button type="button" role="tab" id="tabCross" aria-selected="false">ETF 교차 헷지</button>
+    <button type="button" role="tab" id="tabTilt" aria-selected="false">TIME 덜/더 헷지</button>
     <button type="button" role="tab" id="tabLearn" aria-selected="false">학습</button>
   </nav>
   <div class="main" id="viewSim">
@@ -341,8 +348,13 @@ tr.gap td { color: var(--muted); text-align: center; }
         <div class="ctl"><label for="xA">체결 종목</label><select id="xA"></select></div>
         <div class="ctl"><label for="xB">맞추는 종목</label><select id="xB"></select></div>
         <div class="ctl"><label for="xBasis">호가 기준</label><select id="xBasis"></select></div>
-        <div class="ctl"><label for="xDist">호가 간격(rNAV 대비)</label><select id="xDist"></select></div>
+        <div class="ctl"><label for="xDistB">매수호가 간격</label><select id="xDistB"></select></div>
+        <div class="ctl"><label for="xDistA">매도호가 간격</label><select id="xDistA"></select></div>
+        <div class="ctl"><label for="xFill">체결 판정</label><select id="xFill"></select></div>
+        <div class="ctl"><label for="xQpos">줄 위치</label><select id="xQpos"></select></div>
         <div class="ctl"><label for="xAmt">하루 체결 규모</label><select id="xAmt"></select></div>
+        <div class="ctl"><label for="xFlat">반대쪽 맞추기</label><select id="xFlat"></select></div>
+        <div class="ctl"><label for="xFlatWait">반대쪽 대기</label><select id="xFlatWait"></select></div>
         <div class="ctl"><label for="xTime">맞추는 시각</label><select id="xTime"></select></div>
         <div class="ctl"><label for="xMode">맞추는 주문</label><select id="xMode"></select></div>
         <div class="ctl"><label for="xWait">지정가 대기</label><select id="xWait"></select></div>
@@ -358,6 +370,10 @@ tr.gap td { color: var(--muted); text-align: center; }
           <div class="tscroll"><table id="xParts"></table></div>
         </section>
       </div>
+      <section class="panel">
+        <h2>반대쪽 맞추기 방식별</h2>
+        <div class="tscroll"><table id="xFlats"></table></div>
+      </section>
       <section class="panel">
         <h2>맞춘 주문 · 호가 충격</h2>
         <div class="tscroll"><table id="xOrders"></table></div>
@@ -392,6 +408,47 @@ tr.gap td { color: var(--muted); text-align: center; }
       </section>
     </div>
   </div>
+  <div class="main" id="viewTilt" hidden>
+    <form class="load lnform" id="tlForm" aria-label="TIME 덜/더 헷지">
+      <label id="tlPassCtl">비밀번호 <input type="password" id="tlPass" autocomplete="off"></label>
+      <button type="submit" class="btn primary" id="tlOpen">열기</button>
+      <button type="button" class="btn" id="tlRefresh" hidden>새로 고침</button>
+      <span class="meta num" id="tlStatus" role="status" aria-live="polite"></span>
+    </form>
+    <div class="main" id="tlMain" hidden>
+      <section class="controls" aria-label="조건">
+        <div class="ctl"><label for="tlEtf">종목</label><select id="tlEtf"></select></div>
+        <div class="ctl"><label for="tlHour">바꾸는 시각</label><div class="inl"><select id="tlHour"></select><span class="hint num" id="tlHourHint"></span></div></div>
+        <div class="ctl"><label for="tlN">계약 수</label><select id="tlN"></select></div>
+        <div class="ctl"><label for="tlTh">움직임 기준</label><select id="tlTh"></select></div>
+        <div class="ctl"><label for="tlPos">우리 잔고</label><select id="tlPos"></select></div>
+        <div class="ctl"><label class="chk"><input type="checkbox" id="tlCost" checked>비용 반영</label></div>
+      </section>
+      <section class="stats" id="tlStats" aria-label="결과"></section>
+      <section class="panel">
+        <h2>누적 손익</h2>
+        <div class="legend">
+          <span class="item"><span class="key" style="--c: var(--s1)"></span>덜/더 헷지</span>
+          <span class="item"><span class="key" style="--c: var(--s2)"></span>미헷지 → 장 막판 헷지</span>
+        </div>
+        <div class="chart" id="tlChart" tabindex="0" role="img" aria-label="덜/더 헷지 · 미헷지 → 장 막판 헷지 누적 손익 선 차트"></div>
+      </section>
+      <section class="panel">
+        <h2>손익 나눠 보기</h2>
+        <div class="tscroll"><table id="tlSplit"></table></div>
+      </section>
+      <section class="panel">
+        <h2 id="tlMonthsTitle">월별</h2>
+        <div class="tscroll scroll"><table id="tlMonths"></table></div>
+      </section>
+      <section class="panel">
+        <h2 id="tlDaysTitle">날짜별</h2>
+        <div class="tscroll scroll"><table id="tlDays"></table></div>
+      </section>
+      <p class="cap num" id="tlFoot"></p>
+      <ul class="notes" id="tlNotes"></ul>
+    </div>
+  </div>
   <div class="main" id="viewLearn" hidden>
     <form class="load lnform" id="lnForm" aria-label="학습">
       <label id="lnPassCtl">비밀번호 <input type="password" id="lnPass" autocomplete="off"></label>
@@ -408,6 +465,7 @@ tr.gap td { color: var(--muted); text-align: center; }
         <button type="button" role="tab" data-ln="3" aria-selected="false">영향도</button>
         <button type="button" role="tab" data-ln="4" aria-selected="false">헷지</button>
         <button type="button" role="tab" data-ln="5" aria-selected="false">ETF 교차 헷지</button>
+        <button type="button" role="tab" data-ln="6" aria-selected="false">TIME 덜/더 헷지</button>
       </nav>
       <div class="main lnpage" data-page="0">
         <section class="panel">
@@ -528,6 +586,17 @@ tr.gap td { color: var(--muted); text-align: center; }
           </div>
         </section>
       </div>
+      <div class="main lnpage" data-page="6" hidden>
+        <div class="two">
+          <section class="panel"><h2>무엇을 보려는 학습인가</h2><dl class="goal" id="ln6Goal"></dl></section>
+          <section class="panel"><h2>지금까지 결론</h2><div class="now" id="ln6Now"></div></section>
+        </div>
+        <section class="panel">
+          <h2>근거 · 기간별</h2>
+          <div class="say" id="ln6Say"></div>
+          <div class="tscroll"><table id="ln6Table"></table></div>
+        </section>
+      </div>
     </div>
   </div>
 </div>
@@ -565,7 +634,8 @@ tr.gap td { color: var(--muted); text-align: center; }
   }
   function quotesAt(p, fut, usd, t) {
     var r = rnavAt(p, fut, usd, t - p.lagQ), tick = tickOf(r);
-    var bid1 = Math.floor(r * (1 - p.dist) / tick) * tick, ask1 = Math.ceil(r * (1 + p.dist) / tick) * tick;
+    var dB = p.distB != null ? p.distB : p.dist, dA = p.distA != null ? p.distA : p.dist;
+    var bid1 = Math.floor(r * (1 - dB) / tick) * tick, ask1 = Math.ceil(r * (1 + dA) / tick) * tick;
     if (ask1 <= bid1) ask1 = bid1 + tick;
     return { r: r, tick: tick, bid1: bid1, ask1: ask1 };
   }
@@ -730,7 +800,7 @@ tr.gap td { color: var(--muted); text-align: center; }
     return { p: p, qs: q.qs, lots: q.lots, rec: !!rec };
   }
   var api = { FIX: FIX, pickRec: pickRec, paramsOf: paramsOf, midAt: midAt, decode: decode, decodeSeries: decodeSeries, idxAt: idxAt, tickOf: tickOf, rnavAt: rnavAt, quotesAt: quotesAt,
-    quoteStats: quoteStats, hedgeLots: hedgeLots, stateAt: stateAt, simulate: simulate };
+    quoteStats: quoteStats, hedgeLots: hedgeLots, spanOf: spanOf, stateAt: stateAt, simulate: simulate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.HedgeSim = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
@@ -755,7 +825,7 @@ tr.gap td { color: var(--muted); text-align: center; }
   ];
   var FUT_MULT = { MNQ: 2, MES: 5 };   
   var PREFER = { etf: ['krx', 'kfront'], MNQ: ['bloomberg', 'kfront'], MES: ['bloomberg', 'kfront'], USD: ['krx', 'kfront', 'bloomberg'] };
-  var NAME_RE = /(?:^|[\\/])tick_(depth_etf|depth_fut|depth_book|etf|futures|theo|fx|index|stock|rnav|rebuild)_(.+)_(\d{4}-\d{2}-\d{2})\.csv$/;
+  var NAME_RE = /(?:^|[\\/])tick_(depth_etf|depth_fut|depth_book|trade_etf|etf|futures|theo|fx|index|stock|rnav|rebuild)_(.+)_(\d{4}-\d{2}-\d{2})\.csv$/;
   function u16(b, o) { return b[o] | (b[o + 1] << 8); }
   function u32(b, o) { return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16)) + b[o + 3] * 16777216; }
   function u64(b, o) { return u32(b, o) + u32(b, o + 4) * 4294967296; }
@@ -963,6 +1033,19 @@ tr.gap td { color: var(--muted); text-align: center; }
       }
     };
   }
+  function tradeReader(day, lo, hi) {
+    var ix = null, T = [], P = [], Q = [], S = [];
+    return {
+      head: function (h) { ix = colIndex(h, ['일자', '시각', '체결가', '수량', '체결방향']); },
+      row: function (c) {
+        if (!ix || ix[2] < 0 || ix[3] < 0 || c[ix[0]] !== day) return;
+        var t = tenths(c[ix[1]]), p = +c[ix[2]], q = +c[ix[3]], d = ix[4] < 0 ? '' : c[ix[4]];
+        if (!(t >= lo && t <= hi) || !(p > 0) || !(q > 0)) return;
+        T.push(t / 10); P.push(p); Q.push(q); S.push(d === '매수' ? 1 : (d === '매도' ? -1 : 0));
+      },
+      done: function () { return T.length ? { n: T.length, t: f64(T), p: f64(P), q: f64(Q), s: f64(S) } : null; }
+    };
+  }
   async function openZips(sources) {
     var cat = { days: [], by: {}, zips: [], other: 0 }, i, j;
     for (i = 0; i < sources.length; i++) {
@@ -1024,7 +1107,7 @@ tr.gap td { color: var(--muted); text-align: center; }
     ETFS.forEach(function (m) {
       if (!d.etf || !d.etf[m[0]]) return;
       if (!out.fut[m[2]]) { notes.push(m[1] + ' 제외 — ' + m[2] + ' 틱 없음'); return; }
-      var e = { code: m[0], name: m[1], fut: m[2], needRec: !!m[3], s: null, src: '', rows: 0, rec: null, depth: null, mktAmt: null, nav: null, prevNav: null };
+      var e = { code: m[0], name: m[1], fut: m[2], needRec: !!m[3], s: null, src: '', rows: 0, rec: null, depth: null, trades: null, mktAmt: null, nav: null, prevNav: null };
       cand.push(e);
       job(d.etf[m[0]], tickReader(day, lo, hi), function (by) {
         var s = pickSource(by, PREFER.etf);
@@ -1042,6 +1125,7 @@ tr.gap td { color: var(--muted); text-align: center; }
     if (!out.etf.length) throw new Error(day + ': 쓸 수 있는 ETF 틱이 없습니다' + (notes.length ? ' — ' + notes.join(' / ') : ''));
     out.etf.forEach(function (e) {
       if (d.depth_etf && d.depth_etf[e.code]) job(d.depth_etf[e.code], depthReader(day, lo, hi), function (x) { e.depth = x; e.mktAmt = x ? x.amt : null; });
+      if (d.trade_etf && d.trade_etf[e.code]) job(d.trade_etf[e.code], tradeReader(day, lo, hi), function (x) { e.trades = x; });
     });
     if (d.depth_fut && d.depth_fut.USD) job(d.depth_fut.USD, depthReader(day, lo, futHi), function (x) { out.usd.depth = x; });
     Object.keys(out.fut).forEach(function (r) {
@@ -1070,6 +1154,9 @@ tr.gap td { color: var(--muted); text-align: center; }
   var AMOUNTS = [1e9, 3e9, 1e10, 3e10, 0];            
   var WAITS = [30, 60, 300];                          
   var SIZES = [1e7, 5e7, 1e8, 3e8, 5e8, 1e9];         
+  var QPOS = [0, 0.5, 1];                             
+  var FLAT_WAITS = [10, 30, 60];                      
+  var AFTER = 0.1;                                    
   function sign(n) { return n > 0 ? 1 : (n < 0 ? -1 : 0); }
   function navAt(e, t) { return e.nav && e.nav.n && t >= e.nav.t[0] ? e.nav.v[S.idxAt(e.nav.t, t)] : null; }
   function bookWalk(dp, T, side, qty) {
@@ -1088,19 +1175,107 @@ tr.gap td { color: var(--muted); text-align: center; }
     var avg = amt / qty;
     return { top: top, topQty: dp.q[o + 1] > 0 ? dp.q[o + 1] : 0, avg: avg, worst: last, levels: used, book: book, beyond: left, slip: side * (avg - top) };
   }
+  function sizeAt(dp, i, side, px) {
+    var o = i * STRIDE + (side > 0 ? 0 : LEVELS * 2), deep = NaN, lv, p;
+    for (lv = 0; lv < LEVELS; lv++) {
+      p = dp.q[o + lv * 2];
+      if (!(p > 0)) continue;
+      if (p === px) return dp.q[o + lv * 2 + 1] > 0 ? dp.q[o + lv * 2 + 1] : 0;
+      deep = p;
+    }
+    if (deep !== deep) return null;
+    return (side > 0 ? px < deep : px > deep) ? 0 : null;
+  }
+  function flattenAt(A, T, s, q) {
+    var w = bookWalk(A.depth, T, -s, q), i = S.idxAt(A.s.t, T), top = s > 0 ? A.s.b[i] : A.s.a[i];
+    return { t: T, s: -s, q: q, p: w ? w.avg : top, how: 1, top: w ? w.top : top, slip: w ? w.slip : 0 };
+  }
+  function queueFills(A, fut, usd, p, o) {
+    var tr = A.trades, dp = A.depth, fills = [], flats = [], net = 0, fo = null, k, j, od;
+    var ords = [{ s: -1, lv: 1, px: 0, rem: 0, ahead: null }, { s: -1, lv: 2, px: 0, rem: 0, ahead: null },
+      { s: 1, lv: 1, px: 0, rem: 0, ahead: null }, { s: 1, lv: 2, px: 0, rem: 0, ahead: null }];
+    var tFrom = Math.max(o.t0, dp.t[0] + AFTER);
+    function line(s) { return s < 0 ? 1 : -1; }           
+    function ahead0(i, x) { var z = sizeAt(dp, i, line(x.s), x.px); return z == null ? null : Math.round(z * o.qpos); }
+    function quoteFill(t, x, price, qty, r) {
+      fills.push({ t: t, s: x.s, lv: x.lv, p: price, q: qty, r: r });
+      net += x.s * qty; x.rem -= qty;
+      if (x.rem <= 0) { x.rem = p.qty; x.ahead = null; }
+    }
+    for (k = 0; k < tr.n; k++) {
+      var t = tr.t[k];
+      if (t < tFrom) continue;
+      if (t > o.t1) break;
+      var P = tr.p[k], left = tr.q[k], ag = tr.s[k], q = S.quotesAt(p, fut, usd, t), i0 = S.idxAt(dp.t, t - AFTER), b0 = i0 * STRIDE;
+      var touched = false;
+      var mAsk = dp.q[b0], mBid = dp.q[b0 + LEVELS * 2];
+      var ask1 = mBid > 0 ? Math.max(q.ask1, mBid + q.tick) : q.ask1, bid1 = mAsk > 0 ? Math.min(q.bid1, mAsk - q.tick) : q.bid1;
+      for (j = 0; j < 4; j++) {
+        od = ords[j];
+        var px = od.s < 0 ? ask1 + (od.lv - 1) * q.tick : bid1 - (od.lv - 1) * q.tick;
+        if (px !== od.px) { od.px = px; od.rem = p.qty; od.ahead = ahead0(i0, od); }
+        else if (od.ahead == null) od.ahead = ahead0(i0, od);
+        else { var z = sizeAt(dp, i0, line(od.s), px); if (z != null && od.ahead > z) od.ahead = z; }
+      }
+      if (fo && t > fo.exp) fo = null;
+      var hitAsk = ag > 0 || (ag === 0 && P >= ords[0].px), hitBid = ag < 0 || (ag === 0 && !hitAsk && P <= ords[2].px), sd = hitAsk ? -1 : (hitBid ? 1 : 0);
+      if (sd) {
+        var cands = sd < 0 ? [ords[0], ords[1]] : [ords[2], ords[3]];
+        if (fo && fo.s === sd) { cands.push(fo); cands.sort(function (x, y) { return sd < 0 ? x.px - y.px : y.px - x.px; }); }
+        for (j = 0; j < cands.length && left > 0; j++) {
+          od = cands[j];
+          if (sd < 0 ? P < od.px : P > od.px) break;
+          if (P === od.px) {                                 
+            var eat = od.ahead == null ? left : Math.min(left, od.ahead);
+            if (od.ahead != null) od.ahead -= eat;
+            left -= eat;
+          }
+          var got = Math.min(od.rem, left);
+          if (!(got > 0)) continue;
+          left -= got;
+          if (od === fo) {
+            flats.push({ t: t, s: fo.s, q: got, p: fo.px, how: 2, top: fo.px, slip: 0 });
+            net += fo.s * got; fo.rem -= got;
+            if (fo.rem <= 0) fo = null;
+          } else { quoteFill(t, od, od.px, got, q.r); touched = true; }
+        }
+      }
+      if (o.flat === 2) {
+        if (fo && (!net || (net > 0) !== (fo.s < 0))) fo = null;
+        if (touched && net) {
+          var fs = net > 0 ? -1 : 1, i1 = S.idxAt(dp.t, t + AFTER), best = dp.q[i1 * STRIDE + (fs < 0 ? 0 : LEVELS * 2)];
+          if (!(best > 0)) fo = null;
+          else if (fo && fo.px === best) { fo.rem = Math.abs(net); fo.exp = t + o.flatWait; }
+          else { fo = { s: fs, lv: 0, px: best, rem: Math.abs(net), ahead: null, exp: t + o.flatWait }; fo.ahead = ahead0(i1, fo); }
+        }
+      }
+    }
+    return { fills: fills, flats: flats };
+  }
   function partners(ds, a) {
     return ds.etf.filter(function (e) { return e.code !== a.code && e.fut === a.fut && !e.needRec; });
   }
+  function canQueue(e) { return !!(e && e.trades && e.trades.n && e.depth && e.depth.n); }
   function market(B, t, n) {
     var w = bookWalk(B.depth, t, sign(n), Math.abs(n)), i = S.idxAt(B.s.t, t), top = n > 0 ? B.s.a[i] : B.s.b[i];
     return w ? { x: w.avg, top: w.top, walk: w } : { x: top, top: top, walk: null };
   }
   function simulate(ds, A, B, c, cache, fillsOf) {
     var fut = ds.fut[A.fut].s, usd = ds.usd.s;
-    var cond = { basis: c.basis, dist: c.dist, lagQ: c.lagQ || 0, lagF: 0, lagU: 0, adjBp: 0, ratioF: 0, ratioU: 0, tClose: 1e9, hmode: 0, wait: 0 };
+    var dB = c.distB != null ? c.distB : c.dist, dA = c.distA != null ? c.distA : c.dist;
+    var cond = { basis: c.basis, dist: dB, lagQ: c.lagQ || 0, lagF: 0, lagU: 0, adjBp: 0, ratioF: 0, ratioU: 0, tClose: 1e9, hmode: 0, wait: 0 };
     var a = S.paramsOf(ds, A, cond, cache), b = S.paramsOf(ds, B, cond, cache);
-    var key = A.code + '|' + c.basis + '|' + c.dist + '|' + cond.lagQ, r = fillsOf && fillsOf[key];
-    if (!r) { r = S.simulate(A.s, fut, usd, a.p); if (fillsOf) fillsOf[key] = r; }
+    a.p.distB = dB / 1e4; a.p.distA = dA / 1e4;
+    var queue = c.fill === 1 && canQueue(A), flat = c.flat === 1 || (c.flat === 2 && queue) ? c.flat : 0;
+    var qpos = c.qpos != null ? c.qpos : 0.5, flatWait = c.flatWait || FLAT_WAITS[1], wait2 = flat === 2 ? flatWait : 0;   
+    var key = A.code + '|' + c.basis + '|' + dB + '|' + dA + '|' + cond.lagQ + (queue ? '|q' + qpos + '|' + wait2 : ''), r = fillsOf && fillsOf[key];
+    if (!r) {
+      if (queue) {
+        var sp = S.spanOf(A.s, fut, usd, a.p), qf = queueFills(A, fut, usd, a.p, { qpos: qpos, flat: flat === 2 ? 2 : 0, flatWait: flatWait, t0: sp.t0, t1: sp.t1 });
+        r = { fills: qf.fills, flats: qf.flats, end: { t0: sp.t0, tEnd: sp.t1 } };
+      } else r = S.simulate(A.s, fut, usd, a.p);
+      if (fillsOf) fillsOf[key] = r;
+    }
     var fvA = function (t) { return S.rnavAt(a.p, fut, usd, t); }, fvB = function (t) { return S.rnavAt(b.p, fut, usd, t); };
     var T1 = Math.min(r.end.tEnd, B.s.t[B.s.n - 1]), T0 = Math.max(r.end.t0, B.s.t[0]);
     var raw = r.fills.filter(function (f) { return f.t <= T1; }), rawAmt = 0;
@@ -1112,11 +1287,16 @@ tr.gap td { color: var(--muted); text-align: center; }
     if (!b.p.rec && Math.abs(S.quoteStats(B.s, fut, usd, b.p).level / b.p.level - 1) > 1e-9) throw new Error('교차 헷지 계산 상태 불일치 — ' + B.code + ' 의 적정가 수준 ' + b.p.level + ' 이 자료에서 다시 구한 값과 다릅니다');
     var scale = c.amount > 0 && rawAmt > c.amount ? c.amount / rawAmt : 1;
     var fills = raw.map(function (f) { return { t: f.t, s: f.s, lv: f.lv, p: f.p, q: f.q * scale }; });
+    var flats = flat === 1 ? fills.map(function (f) { return flattenAt(A, f.t + AFTER, f.s, f.q); })
+      : (flat === 2 ? (r.flats || []).map(function (f) { return { t: f.t, s: f.s, q: f.q * scale, p: f.p, how: 2, top: f.top, slip: 0 }; }) : []);
+    flats = flats.filter(function (f) { return f.t <= T1; });
+    var allA = fills.map(function (f) { return { t: f.t, s: f.s, q: f.q, p: f.p, k: 0 }; }).concat(flats.map(function (f) { return { t: f.t, s: f.s, q: f.q, p: f.p, k: f.how }; }));
+    allA.sort(function (x, y) { return x.t - y.t; });
     var sched = c.tHedge < T1 && c.tHedge > T0 ? [c.tHedge, T1] : [T1];
     var orders = [], pos = 0, fi = 0, net = 0, usedNav = true, j;
     for (j = 0; j < sched.length; j++) {
       var tau = sched[j], last = j === sched.length - 1;
-      while (fi < fills.length && fills[fi].t <= tau) { net += fills[fi].s * fills[fi].q; fi++; }
+      while (fi < allA.length && allA[fi].t <= tau) { net += allA[fi].s * allA[fi].q; fi++; }
       var nA = navAt(A, tau), nB = navAt(B, tau), ratio;
       if (nA && nB) ratio = nA / nB; else { ratio = fvA(tau) / fvB(tau); usedNav = false; }
       var n = -Math.round(net * ratio) - pos;
@@ -1137,16 +1317,18 @@ tr.gap td { color: var(--muted); text-align: center; }
       pos += n;
       orders.push(o);
     }
-    while (fi < fills.length) { net += fills[fi].s * fills[fi].q; fi++; }
+    while (fi < allA.length) { net += allA[fi].s * allA[fi].q; fi++; }
     var FA = fvA(T1), FB = fvB(T1), tau1 = sched[0], FA1 = fvA(tau1);
-    var ra = { bq: 0, ba: 0, sq: 0, sa: 0 }, rb = { bq: 0, ba: 0, sq: 0, sa: 0 }, edge = 0, pre = 0, cost = 0, drift = 0, turnover = 0, hedgeAmt = 0, slipKrw = 0;
-    fills.forEach(function (f) {
-      var ft = fvA(f.t);
+    var ra = { bq: 0, ba: 0, sq: 0, sa: 0 }, rb = { bq: 0, ba: 0, sq: 0, sa: 0 }, edge = 0, flatCost = 0, pre = 0, cost = 0, drift = 0, turnover = 0, hedgeAmt = 0, slipKrw = 0;
+    var buys = 0, sells = 0, flatAmt = 0, flatQty = 0, flatSlip = 0;
+    allA.forEach(function (f) {
+      var ft = fvA(f.t), gain = f.s * f.q * (ft - f.p);
       if (f.s > 0) { ra.bq += f.q; ra.ba += f.q * f.p; } else { ra.sq += f.q; ra.sa += f.q * f.p; }
-      edge += f.s * f.q * (ft - f.p);
+      if (f.k) { flatCost += gain; flatAmt += f.q * f.p; flatQty += f.q; }
+      else { edge += gain; turnover += f.q * f.p; if (f.s > 0) buys += f.q; else sells += f.q; }
       if (f.t <= tau1) { pre += f.s * f.q * (FA1 - ft); drift += f.s * f.q * (FA - FA1); } else drift += f.s * f.q * (FA - ft);
-      turnover += f.q * f.p;
     });
+    flats.forEach(function (f) { flatSlip += f.q * f.slip; });
     orders.forEach(function (o2) {
       if (o2.n > 0) { rb.bq += o2.n; rb.ba += o2.n * o2.x; } else { rb.sq -= o2.n; rb.sa -= o2.n * o2.x; }
       cost += o2.n * (o2.fv - o2.x);
@@ -1162,15 +1344,17 @@ tr.gap td { color: var(--muted); text-align: center; }
     var times = [], path = [], solo = [], cashA = 0, qA = 0, cashB = 0, qB = 0, pf = 0, po = 0, done = false;
     for (var T = T0; !done; T += 60) {
       if (T >= T1) { T = T1; done = true; }
-      while (pf < fills.length && fills[pf].t <= T) { cashA -= fills[pf].s * fills[pf].q * fills[pf].p; qA += fills[pf].s * fills[pf].q; pf++; }
+      while (pf < allA.length && allA[pf].t <= T) { cashA -= allA[pf].s * allA[pf].q * allA[pf].p; qA += allA[pf].s * allA[pf].q; pf++; }
       while (po < orders.length && orders[po].tx <= T) { cashB -= orders[po].n * orders[po].x; qB += orders[po].n; po++; }
       var va = cashA + qA * fvA(T);
       times.push(T); solo.push(va); path.push(va + cashB + qB * fvB(T));
     }
-    return { a: A, b: B, c: c, t0: T0, t1: T1, fills: fills, orders: orders, usedNav: usedNav, recA: a.rec, recB: b.rec, scale: scale, rawTurnover: rawAmt,
+    return { a: A, b: B, c: c, t0: T0, t1: T1, fills: fills, flats: flats, orders: orders, usedNav: usedNav, recA: a.rec, recB: b.rec, scale: scale, rawTurnover: rawAmt,
+      queue: queue, flat: flat, qpos: qpos, distB: dB, distA: dA,
       ga: ga, gb: gb, fvA: FA, fvB: FB, total: total, solo: ga.real + ga.unreal,
-      parts: { edge: edge, pre: pre, cost: cost, post: total - edge - pre - cost, drift: drift },
-      turnover: turnover, hedgeAmt: hedgeAmt, slipKrw: slipKrw, n: fills.length, buys: ra.bq, sells: ra.sq,
+      parts: { edge: edge, flat: flatCost, pre: pre, cost: cost, post: total - edge - flatCost - pre - cost, drift: drift },
+      turnover: turnover, hedgeAmt: hedgeAmt, slipKrw: slipKrw, n: fills.length, buys: buys, sells: sells,
+      flatN: flats.length, flatQty: flatQty, flatAmt: flatAmt, flatSlip: flatSlip,
       netA: ga.net, posB: gb.net, times: times, path: path, soloPath: solo };
   }
   function impact(B, T, sizes) {
@@ -1182,7 +1366,8 @@ tr.gap td { color: var(--muted); text-align: center; }
     };
     return (sizes || SIZES).map(function (amt) { return { amt: amt, buy: one(1, amt), sell: one(-1, amt) }; });
   }
-  var api = { CU: CU, TIMES: TIMES, WAITS: WAITS, SIZES: SIZES, AMOUNTS: AMOUNTS, navAt: navAt, bookWalk: bookWalk, partners: partners, simulate: simulate, impact: impact };
+  var api = { CU: CU, TIMES: TIMES, WAITS: WAITS, SIZES: SIZES, AMOUNTS: AMOUNTS, QPOS: QPOS, FLAT_WAITS: FLAT_WAITS, navAt: navAt, bookWalk: bookWalk, sizeAt: sizeAt,
+    queueFills: queueFills, canQueue: canQueue, partners: partners, simulate: simulate, impact: impact };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.EtfPair = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
@@ -1409,7 +1594,9 @@ tr.gap td { color: var(--muted); text-align: center; }
     { name: '헷지', ask: '헷지 주문을 장중에는 몇 % 만 하고, 나머지를 몇 시에 한꺼번에 하는 것이 수익에 좋은지.',
       use: '비용을 아끼는 만큼 위험을 져도 되는지를 정합니다.' },
     { name: 'ETF 교차 헷지', ask: '한 ETF 를 선물 · 환 헷지 없이 사고팔다가, 장 막판에 남은 잔고만큼을 같은 지수의 다른 ETF 로 맞추면 손익이 어떻게 되는지. 그렇게 며칠 쌓아 한쪽은 설정, 다른 쪽은 환매로 풀면 어떤지.',
-      use: '선물 · 환선물 대신 다른 ETF 로 헷지해도 되는지, 몇 시에 · 시장가와 지정가 중 무엇으로 맞출지, 어느 종목이 호가 충격이 작은지를 정합니다.' }];
+      use: '선물 · 환선물 대신 다른 ETF 로 헷지해도 되는지, 몇 시에 · 시장가와 지정가 중 무엇으로 맞출지, 어느 종목이 호가 충격이 작은지를 정합니다.' },
+    { name: 'TIME 덜/더 헷지', ask: 'TIME 액티브 ETF 두 종목에서, 미국 장 한가운데(미 동부 12시 · 지금은 한국 새벽 2시, 서머타임에는 1시)에 구성종목이 지수보다 더 올랐는지를 보고 선물을 덜 또는 더 헷지했다가 미국 마감에 닫으면 버는지. 그리고 헷지하지 않고 두었다가 장 막판에 헷지하는 것과 견주면 어떤지. 2년 연구로 찾은 규칙이 연구 뒤에도 맞는지.',
+      use: '새벽 덜/더 헷지를 실제로 할지, 한다면 몇 시에 · 몇 계약을 할지 정합니다.' }];
   var NT = TOPICS.length - 1;   
   function goal(ui, host, rows) {
     host.textContent = '';
@@ -1423,7 +1610,7 @@ tr.gap td { color: var(--muted); text-align: center; }
     if (ul.firstChild) host.appendChild(ul);
     if (c.next) host.appendChild(ui.el('p', 'cap', '더 볼 것 — ' + c.next));
   }
-  function draw(ui, res, code, st) {
+  function draw(ui, res, code, st, tilt) {
     var $ = ui.$, lead = res.lead[code], imp = res.impact[code], un = res.unhedged[code], lg = lead && lead.lag, box, body, k;
     var names = { ALL: '전 종목' };
     res.etfs.forEach(function (e) { names[e.code] = e.name; });
@@ -1509,6 +1696,12 @@ tr.gap td { color: var(--muted); text-align: center; }
           cp.block ? names[ca] + ' ' + cp.block.m + 'CU ↔ ' + names[cb] + ' ' + cp.block.n + 'CU 가 금액이 맞는 가장 작은 묶음입니다 — 잔고가 그만큼 쌓이면 설정 · 환매로 풉니다(지금 ' + names[ca] + ' 누적 ' + cuText(lastDay.devA, cp.cuA) + ').' : null],
         next: '날이 더 쌓여 방향 운이 평균에서 빠지는지, 설정 · 환매까지 며칠이 걸리는지. 수수료 · 세금 · 설정/환매 비용은 아직 넣지 않았습니다.' };
     } else C[5] = { head: '같은 지수의 종목 짝이 없어 아직 계산하지 못했습니다.', points: [], next: null, state: '자료 모자람' };
+    var TL = tilt && root.TiltView ? root.TiltView.lesson(ui, tilt) : null;
+    C[6] = TL || { head: 'TIME 덜/더 헷지 자료가 없어 아직 보여 드릴 수 없습니다.', points: [], next: null, state: '자료 없음' };
+    say(ui, $('ln6Say'), TL ? TL.say : ['자료 없음 — 깃의 learn/tilt.json 을 읽지 못했습니다.']);
+    $('ln6Table').hidden = !TL;
+    body = ui.head($('ln6Table'), TL ? TL.table.head : []);
+    if (TL) TL.table.rows.forEach(function (r) { ui.cells(body.insertRow(), r); });
     var prog = '자료 ' + period + ' · 마지막 학습 ' + res.made + (running ? ' · 지금 새 자료를 학습하는 중(묶음 ' + st.done + ' / ' + st.total + ')' : '');
     var how = [null,
       '1초 단위로, 선물 · 환율이 움직인 뒤 ETF 호가가 몇 초에 걸쳐 따라오는지(' + Math.abs(res.lags[0]) + '초 전 ~ ' + res.lags[res.lags.length - 1] + '초 뒤)를 잽니다. 예측은 앞쪽 자료로 규칙을 만들고, 규칙을 만들 때 쓰지 않은 뒤쪽 자료에서 맞는지 봅니다.',
@@ -1517,11 +1710,13 @@ tr.gap td { color: var(--muted); text-align: center; }
       '장중 헷지 비율 ' + ratios.length + '가지(' + Math.max.apply(null, ratios) + ' ~ ' + Math.min.apply(null, ratios) + '%) × 나머지를 헷지하는 시각 ' + closes.length + '가지(' + ui.clock(Math.min.apply(null, closes)) + ' ~ ' +
         ui.clock(Math.max.apply(null, closes)) + ')를 같은 체결에 돌려, 아끼는 비용 · 방향 운 · 손익 흔들림으로 나눠 봅니다.',
       cx ? '시뮬레이터와 같은 체결을 하루 ' + ui.krw(cx.amount, false) + ' 어치로 줄여, 선물 · 환 헷지 없이 쌓은 잔고를 맞추는 시각 ' + cx.times.length + '가지 × 주문 2가지(시장가 · 지정가 ' + cx.wait +
-        '초)로 다른 ETF 에 같은 금액만큼 반대로 냅니다. 시장가는 그 순간 호가 잔량을 1호가부터 먹는 것으로 계산해 호가 충격을 잽니다. 손익은 장 끝 적정가(선물 · 달러선물로 다시 계산한 값)로 평가합니다.' : null];
+        '초)로 다른 ETF 에 같은 금액만큼 반대로 냅니다. 시장가는 그 순간 호가 잔량을 1호가부터 먹는 것으로 계산해 호가 충격을 잽니다. 손익은 장 끝 적정가(선물 · 달러선물로 다시 계산한 값)로 평가합니다.' : null,
+      TL ? TL.how : null];
     var size = [null, p3.n ? '1초 단위로 ' + ui.cnt(p3.n) + '번 봄' : null, un ? '한쪽 체결 ' + ui.cnt(un.n) + '번' : null, '종목 ' + res.etfs.length + '개 · 지금 보는 것 ' + names[code],
       '전 종목 합 · 추천은 ' + hg.minDays + '일 치부터', cp ? names[ca] + ' ↔ ' + names[cb] + ' · ' + cp.days + '일' : null];
     for (k = 1; k <= NT; k++) {
-      goal(ui, $('ln' + k + 'Goal'), [['알고 싶은 것', TOPICS[k].ask], ['재는 방법', how[k]], ['쓰는 곳', TOPICS[k].use], ['진행', prog + (size[k] ? ' · ' + size[k] : '')]]);
+      var progK = k === 6 ? (TL ? TL.prog : '자료 없음') : prog + (size[k] ? ' · ' + size[k] : '');
+      goal(ui, $('ln' + k + 'Goal'), [['알고 싶은 것', TOPICS[k].ask], ['재는 방법', how[k]], ['쓰는 곳', TOPICS[k].use], ['진행', progK]]);
       now(ui, $('ln' + k + 'Now'), C[k]);
     }
     var sum = $('lnSum'), topics = $('lnTopics'), jump = function (n) { var b = ui.el('button', 'jump', TOPICS[n].name); b.type = 'button'; b.setAttribute('data-ln', n); return b; };
@@ -1692,8 +1887,10 @@ tr.gap td { color: var(--muted); text-align: center; }
 (function (root) {
   'use strict';
   var X = root.EtfPair;
-  var DISTS = [0, 0.5, 1, 1.5, 2, 3, 5], MODES = ['시장가', '지정가 · 자기 1호가'];
+  var DISTS = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5], MODES = ['시장가', '지정가 · 자기 1호가'];
   var BASES = [['m', '선물 · 환 재계산'], ['i', 'rNAV 지수형'], ['r', '재조립']];
+  var FILLS = [[1, '줄 위치 · 호가 잔량'], [0, '닿으면 전량']], QNAMES = ['맨 앞', '중간', '맨 뒤'];
+  var FLATS = ['안 함', '시장가로 즉시', '호가를 당겨 대기'];
   var ui = null, getDS = null, DS = null, cache = {}, fillsOf = {}, last = null;
   function opt(sel, text, value, picked) { var o = ui.el('option', null, text); o.value = value; o.selected = !!picked; sel.appendChild(o); }
   function amtName(v) { return v ? ui.krw(v, false) : '줄이지 않음'; }
@@ -1705,13 +1902,20 @@ tr.gap td { color: var(--muted); text-align: center; }
     ui = u; getDS = dataOf;
     var $ = ui.$;
     BASES.forEach(function (b, i) { opt($('xBasis'), b[1], b[0], i === 0); });
-    DISTS.forEach(function (d) { opt($('xDist'), d + 'bp', d, d === 0); });
+    ['xDistB', 'xDistA'].forEach(function (id) { DISTS.forEach(function (d) { opt($(id), d + 'bp', d, d === 0); }); });
+    FILLS.forEach(function (f) { opt($('xFill'), f[1], f[0], f[0] === 1); });
+    X.QPOS.forEach(function (q, i) { opt($('xQpos'), QNAMES[i], q, q === 0.5); });
     X.AMOUNTS.forEach(function (a) { opt($('xAmt'), amtName(a), a, a === 3e9); });
+    FLATS.forEach(function (f, i) { opt($('xFlat'), f, i, i === 1); });
+    X.FLAT_WAITS.forEach(function (w) { opt($('xFlatWait'), w + '초', w, w === 30); });
     X.TIMES.forEach(function (t) { opt($('xTime'), ui.clock(t), t, t === 21600); });
     MODES.forEach(function (m, i) { opt($('xMode'), m, i, i === 0); });
     X.WAITS.forEach(function (w) { opt($('xWait'), w < 60 ? w + '초' : (w / 60) + '분', w, w === 60); });
-    $('xA').addEventListener('change', function () { fillB(); run(); });
-    ['xB', 'xBasis', 'xDist', 'xAmt', 'xTime', 'xMode', 'xWait'].forEach(function (id) { $(id).addEventListener('change', run); });
+    $('xA').addEventListener('change', function () { fillB(); prefer(); run(); });
+    ['xB', 'xBasis', 'xDistB', 'xDistA', 'xFill', 'xQpos', 'xAmt', 'xFlat', 'xFlatWait', 'xTime', 'xMode', 'xWait'].forEach(function (id) { $(id).addEventListener('change', run); });
+  }
+  function prefer() {
+    if (DS && X.canQueue(byCode(ui.$('xA').value))) ui.$('xFill').value = '1';
   }
   function fillB() {
     var $ = ui.$, a = byCode($('xA').value), keep = $('xB').value, list = a ? X.partners(DS, a) : [];
@@ -1729,6 +1933,7 @@ tr.gap td { color: var(--muted); text-align: center; }
       if (DS) {
         DS.etf.filter(function (e) { return !e.needRec && X.partners(DS, e).length; }).forEach(function (e) { opt($('xA'), e.name + ' (' + e.code + ')', e.code, e.code === keep); });
         fillB();
+        prefer();
       }
     }
     var ok = !!DS && !!$('xA').value && !!$('xB').value;
@@ -1736,7 +1941,9 @@ tr.gap td { color: var(--muted); text-align: center; }
     if (ok) run();
   }
   function cond(over) {
-    var $ = ui.$, c = { basis: $('xBasis').value, dist: +$('xDist').value, lagQ: 0, amount: +$('xAmt').value, tHedge: +$('xTime').value, mode: +$('xMode').value, wait: +$('xWait').value }, k;
+    var $ = ui.$, c = { basis: $('xBasis').value, dist: +$('xDistB').value, distB: +$('xDistB').value, distA: +$('xDistA').value, lagQ: 0,
+      fill: +$('xFill').value, qpos: +$('xQpos').value, flat: +$('xFlat').value, flatWait: +$('xFlatWait').value,
+      amount: +$('xAmt').value, tHedge: +$('xTime').value, mode: +$('xMode').value, wait: +$('xWait').value }, k;
     for (k in over) c[k] = over[k];
     return c;
   }
@@ -1744,11 +1951,18 @@ tr.gap td { color: var(--muted); text-align: center; }
   function run() {
     var $ = ui.$, A = byCode($('xA').value), B = byCode($('xB').value);
     if (!DS || !A || !B) return;
+    var can = X.canQueue(A);
+    if (!can) $('xFill').value = '0';
+    var queue = can && +$('xFill').value === 1;
+    if (!queue && +$('xFlat').value === 2) $('xFlat').value = '0';
+    $('xFill').disabled = !can; $('xQpos').disabled = !queue;
+    $('xFlat').options[2].disabled = !queue; $('xFlatWait').disabled = +$('xFlat').value !== 2;
     $('xWait').disabled = +$('xMode').value !== 1;
     var r = sim(A, B, {}), grid = [];
     X.TIMES.forEach(function (t) { [0, 1].forEach(function (m) { grid.push({ t: t, m: m, r: t === r.c.tHedge && m === r.c.mode ? r : sim(A, B, { tHedge: t, mode: m }) }); }); });
     var pairs = X.partners(DS, A).map(function (e) { return e.code === B.code ? r : sim(A, e, {}); });
-    last = { A: A, B: B, r: r, grid: grid, pairs: pairs };
+    var flats = FLATS.map(function (name, m) { return { name: name, r: m === r.flat ? r : (m === 2 && !queue ? null : sim(A, B, { flat: m })) }; });
+    last = { A: A, B: B, r: r, grid: grid, pairs: pairs, flats: flats };
     draw();
   }
   function draw() {
@@ -1760,11 +1974,13 @@ tr.gap td { color: var(--muted); text-align: center; }
     box.textContent = '';
     ui.stat(box, 'lead', '합계', ui.krw(r.total, true), '체결 1억 원당 ' + per(r.total, r.turnover), 'var(--s1)');
     ui.stat(box, '', '호가 수익', ui.krw(P.edge, true), '체결 ' + ui.cnt(r.n) + '회 · 매수 ' + qty(r.buys) + ' · 매도 ' + qty(r.sells));
+    ui.stat(box, '', '반대쪽 맞추기 비용', ui.krw(P.flat, true), r.flatN ? A.name + ' ' + ui.cnt(r.flatN) + '건 · ' + qty(r.flatQty) + ' · ' + ui.krw(r.flatAmt, false) : FLATS[r.flat]);
     ui.stat(box, '', '맞추기 전 변동', ui.krw(P.pre, true), '무헷지 · ' + ui.clock(r.orders.length ? r.orders[0].t : r.t1) + ' 까지');
     ui.stat(box, '', '맞출 때 비용', ui.krw(P.cost, true), B.name + ' ' + r.orders.length + '건 · ' + ui.krw(r.hedgeAmt, false));
     ui.stat(box, '', '맞춘 뒤 변동', ui.krw(P.post, true), '');
     ui.stat(box, '', '헷지 없이 그대로', ui.krw(r.solo, true), A.name + ' 만 · 장 끝 적정가 평가', 'var(--s2)');
-    ui.stat(box, '', '거래대금', ui.krw(r.turnover, false), r.scale < 1 ? '시뮬레이션 체결 ' + ui.krw(r.rawTurnover, false) + ' 의 ' + (r.scale * 100).toFixed(2) + '%' : '줄이지 않음');
+    var share = r.queue && A.mktAmt ? ' · 줄이기 전 = 시장 거래대금의 ' + (r.rawTurnover / A.mktAmt * 100).toFixed(1) + '%' : '';
+    ui.stat(box, '', '거래대금', ui.krw(r.turnover, false), (r.scale < 1 ? '시뮬레이션 체결 ' + ui.krw(r.rawTurnover, false) + ' 의 ' + (r.scale * 100).toFixed(2) + '%' : '줄이지 않음') + share);
     body = ui.head($('xRecog'), ['종목', '매수', '매도', '확정 손익', '잔고', '적정가', '평가손익', '합']);
     [[A, r.ga, r.fvA], [B, r.gb, r.fvB]].forEach(function (x) {
       var g = x[1];
@@ -1773,11 +1989,19 @@ tr.gap td { color: var(--muted); text-align: center; }
     row = body.insertRow(); row.className = 'sum';
     ui.cells(row, ['합계', '', '', ui.krw(r.ga.real + r.gb.real, true), '', '', ui.krw(r.ga.unreal + r.gb.unreal, true), ui.krw(r.total, true)]);
     body = ui.head($('xParts'), ['항목', '금액', '체결 1억 원당']);
-    [['호가 수익', P.edge], ['맞추기 전 변동', P.pre], ['맞출 때 비용', P.cost], ['맞춘 뒤 변동', P.post]].forEach(function (x) {
+    [['호가 수익', P.edge], ['반대쪽 맞추기 비용', P.flat], ['맞추기 전 변동', P.pre], ['맞출 때 비용', P.cost], ['맞춘 뒤 변동', P.post]].forEach(function (x) {
       ui.cells(body.insertRow(), [x[0], ui.krw(x[1], true), per(x[1], r.turnover)]);
     });
     row = body.insertRow(); row.className = 'sum';
     ui.cells(row, ['합계', ui.krw(r.total, true), per(r.total, r.turnover)]);
+    body = ui.head($('xFlats'), ['반대쪽 맞추기', '합계', '체결 1억 원당', '호가 수익', '반대쪽 맞추기 비용', '맞추기 전 변동', '맞출 때 비용', '맞춘 뒤 변동', '매수 체결', '매도 체결', '반대쪽 맞춘 수량', B.name + ' 주문']);
+    last.flats.forEach(function (f) {
+      var x = f.r;
+      row = body.insertRow(); if (x === r) row.className = 'pick';
+      ui.cells(row, x ? [f.name, ui.krw(x.total, true), per(x.total, x.turnover), ui.krw(x.parts.edge, true), ui.krw(x.parts.flat, true), ui.krw(x.parts.pre, true), ui.krw(x.parts.cost, true),
+        ui.krw(x.parts.post, true), qty(x.buys), qty(x.sells), qty(x.flatQty), ui.krw(x.hedgeAmt, false)] : [f.name, '줄 위치 판정에서만']);
+      if (!x) row.cells[1].colSpan = 11;
+    });
     var tickB = root.HedgeSim.tickOf(r.fvB);
     body = ui.head($('xOrders'), ['시각', '방향', '수량', '금액', '주문', '체결 종목 순잔고', '1호가', '평균 체결가', '적정가', '1호가 잔량', '먹은 단', '1호가 대비', '5단 밖']);
     r.orders.forEach(function (o) {
@@ -1820,9 +2044,13 @@ tr.gap td { color: var(--muted); text-align: center; }
     });
     var list = $('xBasisList'), item = function (k, v) { var li = ui.el('li'); li.appendChild(ui.el('b', null, k)); li.appendChild(document.createTextNode(v)); list.appendChild(li); };
     list.textContent = '';
-    item('체결', '시장 체결이 우리 호가에 닿으면 체결 · 실제 체결 기록 아님');
-    item('체결 규모', r.scale < 1 ? '체결 수량 × ' + (r.scale * 100).toFixed(2) + '% → 하루 ' + ui.krw(r.turnover, false) : '시뮬레이션 체결 그대로');
-    item('헷지', '선물 · 달러선물 없음 · 맞추는 시각과 장 끝(' + ui.clock(r.t1) + ')에 ' + B.name);
+    item('호가', '매수 ' + r.distB + 'bp · 매도 ' + r.distA + 'bp · 2단계 · 단계당 지수선물 1계약분');
+    item('체결', r.queue ? '시세망 체결 건별 · 5단 잔량 · 우리 호가 = 그 가격 줄의 ' + QNAMES[X.QPOS.indexOf(r.qpos)] + ' · 가격을 지나간 체결은 그 수량만큼 · 시장 상대 1호가를 넘지 않음 · 실제 체결 기록 아님'
+      : '시장 체결이 우리 호가에 닿으면 그 단계 전량 · 실제 체결 기록 아님' + (X.canQueue(A) ? '' : ' · 체결 건별 자료 없음'));
+    item('체결 규모', (r.scale < 1 ? '체결 수량 × ' + (r.scale * 100).toFixed(2) + '% → 하루 ' + ui.krw(r.turnover, false) : '시뮬레이션 체결 그대로') + share);
+    item('반대쪽 맞추기', [FLATS[0], '우리 호가 체결 0.1초 뒤 ' + A.name + ' 시장가 · ' + (A.depth ? '호가 잔량을 1호가부터' : '1호가에 전량(호가 잔량 자료 없음)'),
+      '순잔고만큼 줄이는 쪽 시장 1호가 · ' + (c.flatWait || '') + '초 대기 · 줄 위치 규칙 · 남으면 ' + B.name][r.flat]);
+    item('헷지', '선물 · 달러선물 없음 · 맞추는 시각과 장 끝(' + ui.clock(r.t1) + ')에 ' + B.name + ' · 남은 순잔고만');
     var ratio = r.orders.length ? ' · ' + A.name + ' 1주 = ' + B.name + ' ' + r.orders[0].ratio.toFixed(3) + '주' : '';
     item('수량 환산', (r.usedNav ? 'iNAV 비율 · 같은 금액' : '적정가 비율 · 같은 금액(iNAV 자료 없음)') + ratio);
     item('시장가', B.depth ? '그 시각 호가 잔량을 1호가부터 · 5단 밖은 5단 가격' : '1호가에 전량(호가 잔량 자료 없음 · 충격 미반영)');
@@ -1836,9 +2064,367 @@ tr.gap td { color: var(--muted); text-align: center; }
 })(window);
 </script>
 <script>
+(function (root) {
+  'use strict';
+  var FEE_USD = 1, COST_TICKS = 1;
+  var PATH = 'learn/tilt.json', CLOSE = '16', HOURS = [11, 12, 13, 14, 15], LOTS = [1, 2, 3];
+  var THS = [[0, '0'], [0.005, '0.5%'], [0.01, '1%']];
+  var DEF = { code: null, hour: 12, n: 1, th: 0, long: true, cost: true };
+  var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function isNum(v) { return typeof v === 'number' && isFinite(v); }
+  function pct(v) { return v == null ? '–' : Math.round(v * 100) + '%'; }
+  function gapText(g) { return (g > 0 ? '+' : (g < 0 ? '−' : '')) + Math.abs(g * 100).toFixed(2) + '%'; }
+  function won(v) { return (v > 0 ? '+' : (v < 0 ? '−' : '')) + Math.round(Math.abs(v)).toLocaleString('ko-KR') + '원'; }
+  function krw1(u, v, signed) {
+    var a = Math.abs(v);
+    if (a < 1e4 || a >= 1e6) return u.krw(v, signed);
+    return (v < 0 ? '−' : (signed && v > 0 ? '+' : '')) + (a / 1e4).toFixed(1) + '만';
+  }
+  function dayAfter(day) {
+    var p = day.split('-'), t = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + 1));
+    return t.getUTCFullYear() + '-' + pad(t.getUTCMonth() + 1) + '-' + pad(t.getUTCDate());
+  }
+  function kstOf(us, h, dst) {
+    var p = us.split('-'), t = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2], h + (dst ? 13 : 14)));
+    return { date: t.getUTCFullYear() + '-' + pad(t.getUTCMonth() + 1) + '-' + pad(t.getUTCDate()), time: pad(t.getUTCHours()) + ':00' };
+  }
+  function hourName(h) { return pad((h + 14) % 24) + ':00 (미 동부 ' + h + ':00)'; }
+  function summerName(h) { return '여름 ' + pad((h + 13) % 24) + ':00'; }
+  function shortName(e) { return e.name.replace(/^TIME\s?/, '').replace(/^미국/, '').replace(/액티브$/, '') || e.name; }
+  function lastUs(data) {
+    var last = data.lastUs || '';
+    data.etfs.forEach(function (e) { var r = e.rows[e.rows.length - 1]; if (r && r.us > last) last = r.us; });
+    return last;
+  }
+  function check(data) {
+    var bad = function (what) { throw new Error('덜/더 헷지 자료의 모양이 다릅니다 · ' + what); };
+    if (!data || typeof data !== 'object' || data.v !== 1) bad('판(v)');
+    if (!DATE_RE.test(String(data.studyEnd))) bad('연구 끝(studyEnd)');
+    if (!Array.isArray(data.etfs) || !data.etfs.length) bad('종목(etfs)');
+    if (data.notes != null && !Array.isArray(data.notes)) bad('알림(notes)');
+    data.etfs.forEach(function (e) {
+      if (!e || typeof e.code !== 'string' || typeof e.name !== 'string' || !isNum(e.mult) || !isNum(e.tick) || !Array.isArray(e.rows)) bad('종목 ' + (e && e.code));
+      e.rows.forEach(function (r) {
+        if (!r || !DATE_RE.test(String(r.us)) || !r.f || typeof r.f !== 'object' || !r.g || typeof r.g !== 'object') bad(e.code + ' · ' + (r && r.us));
+      });
+      e.rows.sort(function (a, b) { return a.us < b.us ? -1 : (a.us > b.us ? 1 : 0); });
+    });
+    return data;
+  }
+  function stats(list, line, key) {
+    var xs = [], o = { days: 0, wins: 0, hit: null, gross: 0, cost: 0, net: 0, mean: 0, sd: 0, se: 0, t: null };
+    list.forEach(function (d) {
+      if (line === 'tilt' && !d.dir) return;
+      var x = d[line];
+      o.days++; o.gross += x.gross; o.cost += x.cost; o.net += x.net;
+      if (x.gross > 0) o.wins++;
+      xs.push(x[key]);
+    });
+    if (!o.days) return o;
+    o.hit = o.wins / o.days;
+    o.mean = xs.reduce(function (a, v) { return a + v; }, 0) / o.days;
+    if (o.days > 1) o.sd = Math.sqrt(xs.reduce(function (a, v) { return a + (v - o.mean) * (v - o.mean); }, 0) / (o.days - 1));
+    o.se = o.sd / Math.sqrt(o.days);
+    o.t = o.se ? o.mean / o.se : null;
+    return o;
+  }
+  function part(list, key, under) {
+    return { tilt: stats(list, 'tilt', key), un: stats(list, 'un', key),
+      under: stats(list.filter(function (d) { return d.dir === under; }), 'tilt', key),
+      over: stats(list.filter(function (d) { return d.dir === -under; }), 'tilt', key) };
+  }
+  function fill(o) {
+    var x = {}, k;
+    for (k in DEF) x[k] = DEF[k];
+    for (k in o || {}) if (o[k] != null) x[k] = o[k];
+    return x;
+  }
+  function compute(data, o) {
+    o = fill(o);
+    var e = data.etfs.filter(function (x) { return x.code === o.code; })[0] || data.etfs[0], h = String(o.hour), side = o.long ? 1 : -1;
+    var key = o.cost ? 'net' : 'gross', days = [], skipped = 0, unit = 2 * FEE_USD + COST_TICKS * e.tick * e.mult;
+    e.rows.forEach(function (r) {
+      var f0 = r.f[h], f1 = r.f[CLOSE], g = r.g[h], fx = r.fx;
+      if (!isNum(f0) || !isNum(f1) || !isNum(g) || !isNum(fx)) { skipped++; return; }
+      var move = (f1 - f0) * e.mult * fx * o.n, cost = unit * fx * o.n, dir = Math.abs(g) > o.th ? (g > 0 ? 1 : -1) : 0;
+      var tg = dir ? dir * move : 0, tc = dir ? cost : 0;
+      days.push({ us: r.us, kr: typeof r.kr === 'string' ? r.kr : null, dst: !!r.dst, g: g, dir: dir, entry: f0, exit: f1, fx: fx, oos: r.us > data.studyEnd,
+        tilt: { gross: tg, cost: tc, net: tg - tc }, un: { gross: side * move, cost: cost, net: side * move - cost } });
+    });
+    var months = [], by = {}, isOos = function (d) { return d.oos; };
+    days.forEach(function (d) { var m = d.us.slice(0, 7); if (!by[m]) { by[m] = []; months.push(m); } by[m].push(d); });
+    return { etf: e, o: o, key: key, days: days, skipped: skipped, studyEnd: data.studyEnd,
+      all: part(days, key, side), study: part(days.filter(function (d) { return !d.oos; }), key, side), after: part(days.filter(isOos), key, side),
+      recent: function (k) { return part(days.slice(-k), key, side); },
+      months: months.map(function (m) { return { month: m, days: by[m].length, oos: by[m].some(isOos), p: part(by[m], key, side) }; }) };
+  }
+  function lesson(u, data) {
+    var krw = function (v) { return u.krw(v, true); }, two = data.etfs.length === 2;
+    var list = data.etfs.map(function (e) {
+      var r = compute(data, { code: e.code }), S = r.study.tilt, A = r.after.tilt;
+      var k = S.mean > 0 ? Math.ceil(Math.pow(2 * S.sd / S.mean, 2)) : null;
+      return { e: e, nm: shortName(e), r: r, S: S, A: A, k: k, ready: k != null && A.days >= k, r20: r.recent(20), r60: r.recent(60) };
+    });
+    var verdict = function (x) {
+      var A = x.A;
+      return '연구 뒤 ' + u.cnt(A.days) + '일 하루 평균은 ' + krw1(u, A.mean, true) + ' ± ' + krw1(u, A.se, false) + '입니다 — ' +
+        (A.mean - 2 * A.se > 0 ? '우연으로 보기 어려울 만큼 벌고 있습니다.' : (A.mean < 0 ? '연구 때와 달리 평균이 손해입니다.' : '아직 우연과 구별되지 않습니다.'));
+    };
+    var points = [];
+    list.forEach(function (x) {
+      var S = x.S, A = x.A, all = x.r.all, after = x.r.after;
+      points.push(x.nm + ' — 연구 기간 ' + u.cnt(S.days) + '일 합계는 ' + krw(S.gross) + '(비용 빼고) · ' + krw(S.net) + '(비용 넣고), 하루 평균 ' + krw1(u, S.mean, true) + '(비용 넣고)입니다. ' +
+        (A.days ? '연구 뒤 ' + u.cnt(A.days) + '일은 ' + krw(A.net) + '(비용 넣고)이고 맞은 날은 ' + pct(A.hit) + '입니다.' : '연구 뒤 날은 아직 없습니다.'));
+      points.push(x.nm + ' — 최근 20일 ' + krw(x.r20.tilt.net) + ' · 최근 60일 ' + krw(x.r60.tilt.net) + '(비용 넣고)입니다. 같은 날들에 미헷지 → 장 막판 헷지는 전체 ' + krw(all.un.net) +
+        (after.un.days ? ' · 연구 뒤 ' + krw(after.un.net) : '') + '(비용 넣고)입니다. 덜/더 헷지(전체 ' + krw(all.tilt.net) + ')보다 ' + (all.un.net < all.tilt.net ? '나쁩니다.' : '낫습니다.'));
+      points.push(x.k == null ? x.nm + ' — 연구 기간에도 비용을 넣으면 벌지 못해, 연구 뒤를 기다려 볼 근거가 약합니다.'
+        : x.nm + ' — 하루 손익이 ±' + u.krw(S.sd, false) + ' 쯤 흔들리는데 연구 때 하루 평균은 ' + krw1(u, S.mean, true) + '이라, 연구 때 평균만큼 번다는 것을 우연과 구별하려면 연구 뒤 약 ' + u.cnt(x.k) + '일이 필요합니다. ' +
+          (x.ready ? verdict(x) : '지금은 ' + u.cnt(A.days) + '일이라 판단 보류입니다' + (A.days ? ' — 방향만 보면 연구 때와 ' + (A.net > 0 ? '같습니다(+).' : '반대입니다(−).') : '.')));
+    });
+    var good = list.filter(function (x) { return x.S.net > 0; }), ready = list.filter(function (x) { return x.ready; });
+    var sums = list.map(function (x) { return x.nm + ' ' + krw(x.S.net); }).join(' · ');
+    var head = (good.length === list.length ? '연구 기간에는 ' + (two ? '두 종목 모두' : '모든 종목이') + ' 덜/더 헷지로 비용을 넣고도 벌었습니다'
+      : (good.length ? good.map(function (x) { return x.nm; }).join(' · ') + '만 연구 기간에 비용을 넣고 벌었습니다' : '연구 기간에도 비용을 넣으면 벌지 못했습니다')) + '(' + sums + ').';
+    head += ready.length ? ' 연구 뒤 판단 — ' + ready.map(function (x) {
+      return x.nm + ' ' + (x.A.mean - 2 * x.A.se > 0 ? '우연 아님' : (x.A.mean < 0 ? '연구와 반대' : '우연과 구별 안 됨'));
+    }).join(' · ') + '.' : ' 연구 뒤 결과는 아직 판단 보류입니다.';
+    var nDays = function (pick) {
+      var v = list.map(function (x) { return u.cnt(pick(x.r).un.days); });
+      return v.filter(function (s, i) { return v.indexOf(s) === i; }).join(' · ');
+    };
+    var nStudy = nDays(function (r) { return r.study; }), nAfter = nDays(function (r) { return r.after; });
+    var idx = data.etfs.map(function (e) { return e.idx; }).filter(Boolean).join(' · ');
+    var waits = list.filter(function (x) { return x.k != null && !x.ready; });
+    var rows = [];
+    list.forEach(function (x) {
+      [['연구 기간', x.r.study], ['연구 뒤', x.r.after], ['최근 60일', x.r60], ['최근 20일', x.r20], ['전체', x.r.all]].forEach(function (p) {
+        var t = p[1].tilt;
+        rows.push([x.nm, p[0], u.cnt(t.days) + '일', pct(t.hit), krw(t.gross), krw(t.net), t.days ? krw1(u, t.mean, true) : '–', krw(p[1].un.net)]);
+      });
+    });
+    return {
+      state: '연구 뒤 ' + nAfter + '일 · ' + (ready.length ? '판단 가능' : '판단 보류'), head: head, points: points,
+      next: waits.length ? '연구 뒤 날이 ' + waits.map(function (x) { return x.nm + ' 약 ' + u.cnt(x.k) + '일'; }).join(' · ') + ' 쌓일 때까지는 방향만 봅니다. 값은 실제 체결가가 아니라 한 시간 봉의 정각 값이라, 실제로는 호가 · 주문 지연만큼 다릅니다.'
+        : '값은 실제 체결가가 아니라 한 시간 봉의 정각 값이라, 실제로는 호가 · 주문 지연만큼 다릅니다.',
+      how: '선물 값은 야후 파이낸스 한 시간 봉의 미 동부 정각 값입니다(실제 체결가가 아닙니다). 결정하는 시각 30분 전에 끝난 한 시간 봉(12시 결정이면 11:30 에 끝난 봉)에서, 직전 미국 종가부터 구성종목(타임폴리오 PDF 비중)이 지수' +
+        (idx ? '(' + idx + ')' : '') + '보다 얼마나 더 올랐는지를 보고, 그 시각 값에 선물을 사거나 팔아 미국 마감(미 동부 16시 · 한국 06:00, 서머타임에는 05:00) 값에 닫은 것으로 칩니다. 비용은 들어갈 때마다 계약당 수수료 ' + FEE_USD +
+        '달러 × 2(들어갈 때 · 닫을 때)와 시장가 호가 ' + COST_TICKS + '틱을 뺍니다. 규칙을 찾은 연구 기간(~ ' + data.studyEnd + ')과 그 뒤에 새로 쌓인 날을 따로 봅니다.',
+      prog: '연구 ' + nStudy + '일 + 연구 뒤 ' + nAfter + '일 · 마지막 미국 장 ' + lastUs(data),
+      say: [(two ? '두 종목 모두' : '종목마다') + ' 기본값 — 미 동부 12시(한국 02:00, 서머타임에는 01:00) · 1계약 · 움직임 기준 0 · ETF 보유 · 선물 매도 헷지 — 으로 계산했습니다. 시각 · 계약 수를 바꿔 보려면 맨 위의 "TIME 덜/더 헷지" 탭을 씁니다.',
+        '"맞은 날"은 덜/더 헷지한 날 가운데 비용 빼기 전에 번 날의 비율입니다. "미헷지 → 장 막판 헷지"는 같은 날 같은 계약 수를 헷지하지 않고 두었다가 미국 마감에 헷지한 값입니다.',
+        '※ 규칙(12시 · 구성종목 − 지수의 부호)은 연구 기간 자료를 보고 고른 것이라 연구 기간 숫자는 좋게 나오기 마련입니다. 규칙이 정말 맞는지는 연구 뒤 숫자로 봅니다.'],
+      table: { head: ['종목', '기간', '일수', '맞은 날', '비용 빼고', '비용 넣고', '하루 평균 · 비용 넣고', '미헷지 → 장 막판 헷지 · 비용 넣고'], rows: rows } };
+  }
+  var ui = null, gitOf = null, pass = null, data = null, seq = 0;
+  function $(id) { return ui.$(id); }
+  function opt(sel, text, value, picked) { var o = ui.el('option', null, text); o.value = value; o.selected = !!picked; sel.appendChild(o); }
+  function status(text, err) { var s = $('tlStatus'); s.textContent = text; s.classList.toggle('err', !!err); }
+  function mount(u, gitGetter) {
+    ui = u; gitOf = gitGetter;
+    HOURS.forEach(function (h) { opt($('tlHour'), hourName(h), h, h === DEF.hour); });
+    LOTS.forEach(function (n) { opt($('tlN'), n + '계약', n, n === DEF.n); });
+    THS.forEach(function (t) { opt($('tlTh'), t[1], t[0], t[0] === DEF.th); });
+    [['long', 'ETF 보유 · 선물 매도 헷지'], ['short', 'ETF 매도 · 선물 매수 헷지']].forEach(function (p, i) { opt($('tlPos'), p[1], p[0], i === 0); });
+    ['tlEtf', 'tlHour', 'tlN', 'tlTh', 'tlPos', 'tlCost'].forEach(function (id) { $(id).addEventListener('change', draw); });
+    $('tlForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (!$('tlPass').value) { status('비밀번호 필요', true); return; }
+      pass = $('tlPass').value;
+      load();
+    });
+    $('tlRefresh').addEventListener('click', function () { if (pass) load(); });
+  }
+  function lock() {
+    var had = !!data;
+    pass = null; data = null; seq++;
+    if (!ui) return;
+    $('tlMain').hidden = true; $('tlRefresh').hidden = true; $('tlPassCtl').hidden = false; $('tlOpen').hidden = false; $('tlPass').value = '';
+    ['tlStats', 'tlChart', 'tlSplit', 'tlMonths', 'tlDays', 'tlFoot', 'tlNotes'].forEach(function (id) { $(id).textContent = ''; });
+    if (had) $('meta').textContent = '';
+    var git = gitOf();
+    status(git ? '' : '깃 연결 필요 · 시뮬레이터 탭', !git);
+  }
+  async function load() {
+    var mine = ++seq, key = pass, git = gitOf();
+    if (!git) { status('깃 연결 필요 · 시뮬레이터 탭', true); return; }
+    status('자료 읽는 중');
+    try {
+      var text = await root.TickGit.fetchText(git, PATH);
+      if (mine !== seq) return;
+      if (!text) { status('자료 없음 · ' + PATH, true); return; }
+      var got = JSON.parse(await root.Seal.open(JSON.parse(text), key));
+      if (mine !== seq) return;
+      showData(got);
+    } catch (err) {
+      if (mine !== seq) return;
+      if (/비밀번호/.test(err.message)) { pass = null; $('tlPass').value = ''; }
+      status(err.message, true);
+    }
+  }
+  function showData(d) {
+    data = check(d);
+    var sel = $('tlEtf'), keep = sel.value, first = '', last = lastUs(data);
+    sel.textContent = '';
+    data.etfs.forEach(function (e, i) {
+      opt(sel, e.name + ' (' + e.code + ')', e.code, i === 0);
+      if (e.rows.length && (!first || e.rows[0].us < first)) first = e.rows[0].us;
+    });
+    if (data.etfs.some(function (e) { return e.code === keep; })) sel.value = keep;
+    $('tlPassCtl').hidden = true; $('tlOpen').hidden = true; $('tlRefresh').hidden = !pass; $('tlMain').hidden = false;
+    status('자료 ' + (data.made || '') + ' · 미국 장 ' + first + ' ~ ' + last + ' · 연구 끝 ' + data.studyEnd);
+    draw();
+  }
+  function opts() {
+    return { code: $('tlEtf').value, hour: +$('tlHour').value, n: +$('tlN').value, th: +$('tlTh').value, long: $('tlPos').value !== 'short', cost: $('tlCost').checked };
+  }
+  function tile(box, cls, k, v, s, color) {
+    ui.stat(box, cls, k, v == null ? '–' : ui.krw(v, true), s, color);
+    if (v != null) box.lastChild.querySelector('.v').title = won(v);
+  }
+  function draw() {
+    if (!ui || !data || $('tlMain').hidden) return;
+    var o = opts(), r = compute(data, o), e = r.etf, key = r.key, A = r.all, T = A.tilt, U = A.un, Af = r.after.tilt, body, row, i;
+    var dirName = { 1: o.long ? '덜 헷지' : '더 헷지', '-1': o.long ? '더 헷지' : '덜 헷지' }, costName = o.cost ? '비용 넣고' : '비용 빼고';
+    $('tlHourHint').textContent = summerName(o.hour);
+    $('meta').textContent = e.name + ' · ' + (e.fut || '') + ' ' + o.n + '계약 · 미국 장 ' + (e.rows.length ? e.rows[0].us + ' ~ ' + e.rows[e.rows.length - 1].us : '–');
+    var box = $('tlStats'); box.textContent = '';
+    tile(box, 'lead', '덜/더 헷지 합계', T[key], o.cost ? '비용 넣고 · 비용 ' + ui.krw(-T.cost, true) : '비용 빼고 · 비용 넣으면 ' + ui.krw(T.net, true), 'var(--s1)');
+    ui.stat(box, '', '일수', ui.cnt(T.days) + '일', '덜 ' + ui.cnt(A.under.days) + ' · 더 ' + ui.cnt(A.over.days));
+    ui.stat(box, '', '맞은 날', pct(T.hit), ui.cnt(T.wins) + ' / ' + ui.cnt(T.days) + '일');
+    ui.stat(box, '', '하루 평균 ± 오차', T.days ? krw1(ui, T.mean, true) + ' ± ' + krw1(ui, T.se, false) : '–', T.t != null ? '평균 = 오차의 ' + T.t.toFixed(1) + '배' : '');
+    tile(box, '', '연구 뒤 합계', Af.days ? Af[key] : null, Af.days ? ui.cnt(Af.days) + '일 · 맞은 날 ' + pct(Af.hit) : '0일 · 연구 끝 ' + data.studyEnd);
+    tile(box, '', '미헷지 → 장 막판 헷지', U[key], ui.cnt(U.days) + '일 · 같은 날', 'var(--s2)');
+    var cumT = [], cumU = [], a = 0, b = 0, mark = -1;
+    r.days.forEach(function (d, k) { a += d.tilt[key]; b += d.un[key]; cumT.push(a); cumU.push(b); if (!d.oos) mark = k; });
+    chart($('tlChart'), { days: r.days, hour: o.hour, mark: mark, series: [
+      { name: '덜/더 헷지', color: 'var(--s1)', values: cumT },
+      { name: '미헷지 → 장 막판 헷지', color: 'var(--s2)', values: cumU }] });
+    body = ui.head($('tlSplit'), ['', '일수', '맞은 날', '비용 빼고', '비용', '비용 넣고']);
+    var line = function (label, x, cls) {
+      row = body.insertRow(); if (cls) row.className = cls;
+      ui.cells(row, [label, ui.cnt(x.days) + '일', pct(x.hit), ui.krw(x.gross, true), ui.krw(-x.cost, true), ui.krw(x.net, true)]);
+    };
+    line('덜 헷지한 날 · 선물 ' + (o.long ? '매수' : '매도'), A.under);
+    line('더 헷지한 날 · 선물 ' + (o.long ? '매도' : '매수'), A.over);
+    line('덜/더 헷지 합계', T, 'sum');
+    line('미헷지 → 장 막판 헷지', U);
+    line('덜/더 헷지 · 연구 기간 (~ ' + data.studyEnd + ')', r.study.tilt, 'sep');
+    line('덜/더 헷지 · 연구 뒤 (' + dayAfter(data.studyEnd) + ' ~)', Af);
+    $('tlMonthsTitle').textContent = '월별 · ' + costName;
+    body = ui.head($('tlMonths'), ['월', '덜/더 헷지', '미헷지 → 장 막판 헷지', '일수']);
+    for (i = r.months.length - 1; i >= 0; i--) {
+      var mo = r.months[i];
+      row = body.insertRow(); if (mo.oos) row.className = 'oos';
+      ui.cells(row, [mo.month, ui.krw(mo.p.tilt[key], true), ui.krw(mo.p.un[key], true), ui.cnt(mo.days) + '일']);
+    }
+    $('tlDaysTitle').textContent = '날짜별 · ' + costName + (r.after.un.days ? ' · 음영 = 연구 뒤' : '');
+    body = ui.head($('tlDays'), ['미국 날짜', '바꾼 때(한국)', '구성종목 − 지수', '방향', '들어간 값', '닫은 값', '손익', '미헷지 손익']);
+    for (i = r.days.length - 1; i >= 0; i--) {
+      var d = r.days[i], at = kstOf(d.us, o.hour, d.dst);
+      row = body.insertRow(); if (d.oos) row.className = 'oos';
+      ui.cells(row, [d.us, at.date.slice(5) + ' ' + at.time, gapText(d.g), d.dir ? dirName[d.dir] : '쉼', ui.px(d.entry, 2), ui.px(d.exit, 2), d.dir ? ui.krw(d.tilt[key], true) : '–', ui.krw(d.un[key], true)]);
+    }
+    var foot = ['자료 (야후 한 시간 봉 · 타임폴리오 PDF)', '마지막 미국 장 ' + lastUs(data), '만든 때 ' + (data.made || '–'), '비용 가정 (수수료 계약당 ' + FEE_USD + '달러 × 2 · 호가 ' + COST_TICKS + '틱)'];
+    if (r.skipped) foot.push('자료 빠진 날 ' + r.skipped + '일');
+    $('tlFoot').textContent = foot.join(' · ');
+    var notes = $('tlNotes'); notes.textContent = '';
+    (data.notes || []).forEach(function (t) { notes.appendChild(ui.el('li', null, String(t))); });
+  }
+  function chart(host, cfg) {
+    var D = cfg.days, N = D.length, tip = host.querySelector('.tip') || ui.el('div', 'tip num');
+    if (!N) { host.textContent = ''; return; }
+    var W = Math.max(280, host.clientWidth), H = 300, wide = W >= 600, m = { l: 58, r: wide ? 150 : 14, t: 20, b: 26 }, pw = W - m.l - m.r, ph = H - m.t - m.b, lo = 0, hi = 0, h = [];
+    cfg.series.forEach(function (s) { s.values.forEach(function (v) { if (v < lo) lo = v; if (v > hi) hi = v; }); });
+    if (hi === lo) hi = lo + 1;
+    var ticks = ui.niceTicks(lo, hi, 4);
+    lo = Math.min(lo, ticks[0]); hi = Math.max(hi, ticks[ticks.length - 1]);
+    var X = function (i) { return m.l + (N > 1 ? i / (N - 1) : 0.5) * pw; }, Y = function (v) { return m.t + (hi - v) / (hi - lo) * ph; };
+    h.push('<svg viewBox="0 0 ' + W + ' ' + H + '" height="' + H + '" font-family="var(--font)" font-size="11">');
+    ticks.forEach(function (v) {
+      var y = Y(v).toFixed(1);
+      h.push('<line x1="' + m.l + '" x2="' + (m.l + pw) + '" y1="' + y + '" y2="' + y + '" stroke="' + (v === 0 ? 'var(--muted)' : 'var(--grid)') + '" stroke-width="1"/>');
+      h.push('<text x="' + (m.l - 8) + '" y="' + (Y(v) + 3.5).toFixed(1) + '" text-anchor="end" fill="var(--muted)">' + ui.axis(v) + '</text>');
+    });
+    var starts = [];
+    D.forEach(function (d, i) { if (i && d.us.slice(0, 7) !== D[i - 1].us.slice(0, 7)) starts.push(i); });
+    var every = [1, 2, 3, 6, 12].filter(function (k) { return pw / Math.max(1, starts.length) * k >= 64; })[0] || 12;
+    starts.forEach(function (i) {
+      if ((+D[i].us.slice(5, 7) - 1) % every) return;
+      var x = X(i).toFixed(1);
+      h.push('<line x1="' + x + '" x2="' + x + '" y1="' + (m.t + ph) + '" y2="' + (m.t + ph + 4) + '" stroke="var(--rule)"/>');
+      h.push('<text x="' + x + '" y="' + (H - 6) + '" text-anchor="middle" fill="var(--muted)">' + D[i].us.slice(0, 7) + '</text>');
+    });
+    if (cfg.mark >= 0 && cfg.mark < N - 1) {
+      var xm = (X(cfg.mark) + X(cfg.mark + 1)) / 2, toRight = xm < m.l + pw - 56;
+      h.push('<line x1="' + xm.toFixed(1) + '" x2="' + xm.toFixed(1) + '" y1="' + m.t + '" y2="' + (m.t + ph) + '" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3"/>');
+      h.push('<text x="' + (xm + (toRight ? 5 : -5)).toFixed(1) + '" y="' + (m.t - 6) + '" text-anchor="' + (toRight ? 'start' : 'end') + '" fill="var(--ink-2)">연구 끝</text>');
+    }
+    cfg.series.forEach(function (s) {
+      var d = s.values.map(function (v, i) { return (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); }).join('');
+      h.push('<path d="' + d + '" fill="none" stroke="' + s.color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>');
+    });
+    var ends = cfg.series.map(function (s) { var y = Y(s.values[N - 1]); return { s: s, y: y, ly: y }; });
+    if (wide && ends.length === 2 && Math.abs(ends[0].ly - ends[1].ly) < 32) {
+      var mid = (ends[0].ly + ends[1].ly) / 2, up = ends[0].ly <= ends[1].ly ? 0 : 1;
+      ends[up].ly = mid - 16; ends[1 - up].ly = mid + 16;
+    }
+    ends.forEach(function (e) {
+      var cx = X(N - 1);
+      h.push('<circle cx="' + cx.toFixed(1) + '" cy="' + e.y.toFixed(1) + '" r="4" fill="' + e.s.color + '" stroke="var(--surface)" stroke-width="2"/>');
+      if (!wide) return;
+      e.ly = Math.max(m.t + 10, Math.min(m.t + ph - 12, e.ly));
+      if (Math.abs(e.ly - e.y) > 3) h.push('<line x1="' + (cx + 5).toFixed(1) + '" y1="' + e.y.toFixed(1) + '" x2="' + (cx + 11).toFixed(1) + '" y2="' + e.ly.toFixed(1) + '" stroke="var(--muted)" stroke-width="1"/>');
+      h.push('<text x="' + (cx + 13).toFixed(1) + '" y="' + (e.ly - 2).toFixed(1) + '" fill="var(--ink-2)" font-size="11.5">' + e.s.name + '</text>');
+      h.push('<text x="' + (cx + 13).toFixed(1) + '" y="' + (e.ly + 12).toFixed(1) + '" fill="var(--ink)" font-size="12" font-weight="600">' + ui.krw(e.s.values[N - 1], true) + '</text>');
+    });
+    h.push('<g class="hov" visibility="hidden"><line class="cx" y1="' + m.t + '" y2="' + (m.t + ph) + '" stroke="var(--muted)" stroke-width="1"/>');
+    cfg.series.forEach(function (s) { h.push('<circle class="hd" r="4" fill="' + s.color + '" stroke="var(--surface)" stroke-width="2"/>'); });
+    h.push('</g></svg>');
+    host.innerHTML = h.join('');
+    tip.hidden = true; host.appendChild(tip);
+    if (host._i == null || host._i >= N) host._i = N - 1;
+    var at = function (i) {
+      var x = X(i), g = host.querySelector('.hov'), dots = g.querySelectorAll('.hd'), ln = g.querySelector('.cx'), d = D[i], k = kstOf(d.us, cfg.hour, d.dst);
+      host._i = i;
+      g.setAttribute('visibility', 'visible'); ln.setAttribute('x1', x); ln.setAttribute('x2', x);
+      tip.textContent = '';
+      tip.appendChild(ui.el('div', 't', k.date + ' ' + k.time + ' (미 동부 ' + d.us.slice(5) + ' ' + cfg.hour + ':00)'));
+      cfg.series.forEach(function (s, j) {
+        dots[j].setAttribute('cx', x); dots[j].setAttribute('cy', Y(s.values[i]));
+        var r = ui.el('div', 'r'), key = ui.el('span', 'key');
+        key.style.setProperty('--c', s.color);
+        r.appendChild(key); r.appendChild(ui.el('b', null, ui.krw(s.values[i], true))); r.appendChild(ui.el('span', 'n', s.name));
+        tip.appendChild(r);
+      });
+      tip.hidden = false;
+      var left = x + 12;
+      if (left + tip.offsetWidth > W - 4) left = x - 12 - tip.offsetWidth;
+      tip.style.left = Math.max(4, left) + 'px';
+    };
+    var off = function () { host.querySelector('.hov').setAttribute('visibility', 'hidden'); tip.hidden = true; };
+    host.onpointermove = function (ev) {
+      var f = (ev.clientX - host.getBoundingClientRect().left - m.l) / pw;
+      at(Math.round(Math.max(0, Math.min(1, f)) * (N - 1)));
+    };
+    host.onpointerleave = off; host.onblur = off;
+    host.onfocus = function () { at(host._i); };
+    host.onkeydown = function (ev) {
+      var s = ev.key === 'ArrowLeft' ? -1 : (ev.key === 'ArrowRight' ? 1 : 0);
+      if (!s) return;
+      ev.preventDefault();
+      at(Math.max(0, Math.min(N - 1, host._i + s * (ev.shiftKey ? 20 : 1))));
+    };
+  }
+  var api = { PATH: PATH, FEE_USD: FEE_USD, COST_TICKS: COST_TICKS, HOURS: HOURS, check: check, compute: compute, lesson: lesson, kstOf: kstOf, hourName: hourName, summerName: summerName,
+    mount: mount, lock: lock, showData: showData, draw: draw };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TiltView = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
 (function () {
   'use strict';
-  var S = window.HedgeSim, L = window.TickZip, G = window.TickGit, Seal = window.Seal, LearnView = window.LearnView, CrossView = window.CrossView;
+  var S = window.HedgeSim, L = window.TickZip, G = window.TickGit, Seal = window.Seal, LearnView = window.LearnView, CrossView = window.CrossView, TiltView = window.TiltView;
   var DS = null;        
   var qsCache = {};
   var STEP = S.FIX.step, LEVELS = S.FIX.levels, FEE_USD = S.FIX.feeUsd;
@@ -2501,20 +3087,23 @@ tr.gap td { color: var(--muted); text-align: center; }
   var rz = 0;
   window.addEventListener('resize', function () {
     clearTimeout(rz);
-    rz = setTimeout(function () { if (!$('viewLearn').hidden) lnDraw(); else if (!$('viewCross').hidden) CrossView.draw(); else if (last) { draw(); rpDraw(); } }, 120);
+    rz = setTimeout(function () {
+      if (!$('viewLearn').hidden) lnDraw(); else if (!$('viewCross').hidden) CrossView.draw(); else if (!$('viewTilt').hidden) TiltView.draw(); else if (last) { draw(); rpDraw(); }
+    }, 120);
   });
-  var ui = { $: $, el: el, krw: krw, bp: bp, cnt: cnt, clock: clock, head: head, cells: cells, stat: stat, niceTicks: niceTicks, lineChart: lineChart, px: px };
+  var ui = { $: $, el: el, krw: krw, bp: bp, cnt: cnt, clock: clock, head: head, cells: cells, stat: stat, niceTicks: niceTicks, lineChart: lineChart, px: px, axis: axis };
   CrossView.mount(ui, function () { return DS; });
-  var learn = { pass: null, res: null, st: null, timer: 0, seq: 0 };
+  TiltView.mount(ui, function () { return git; });
+  var learn = { pass: null, res: null, st: null, tilt: null, timer: 0, seq: 0 };
   function lnStatus(text, err) { var s = $('lnStatus'); s.textContent = text; s.classList.toggle('err', !!err); }
   function lnLock() {
-    learn.pass = null; learn.res = null; learn.st = null; learn.seq++; clearTimeout(learn.timer);
+    learn.pass = null; learn.res = null; learn.st = null; learn.tilt = null; learn.seq++; clearTimeout(learn.timer);
     lnTab(0);
     $('lnBody').hidden = true; $('lnRefresh').hidden = true; $('lnEtfCtl').hidden = true;
     $('lnPassCtl').hidden = false; $('lnOpen').hidden = false; $('lnPass').value = '';
     lnStatus(git ? '' : '깃 연결 필요 · 시뮬레이터 탭', !git);
   }
-  function lnDraw() { if (learn.res) LearnView.draw(ui, learn.res, $('lnEtf').value || 'ALL', learn.st); }
+  function lnDraw() { if (learn.res) LearnView.draw(ui, learn.res, $('lnEtf').value || 'ALL', learn.st, learn.tilt); }
   function lnTab(n) {
     Array.prototype.forEach.call(document.querySelectorAll('#lnTabs button'), function (b) { b.setAttribute('aria-selected', +b.getAttribute('data-ln') === n ? 'true' : 'false'); });
     Array.prototype.forEach.call(document.querySelectorAll('#lnBody .lnpage'), function (p) { p.hidden = +p.getAttribute('data-page') !== n; });
@@ -2530,13 +3119,18 @@ tr.gap td { color: var(--muted); text-align: center; }
     if (!git) { lnStatus('깃 연결 필요 · 시뮬레이터 탭', true); return; }
     lnStatus('학습 결과 읽는 중');
     try {
-      var texts = await Promise.all([G.fetchText(git, 'learn/result.json'), G.fetchText(git, 'learn/status.json')]);
+      var tiltErr = null, tilt = null;
+      var texts = await Promise.all([G.fetchText(git, 'learn/result.json'), G.fetchText(git, 'learn/status.json'),
+        G.fetchText(git, TiltView.PATH).catch(function (err) { tiltErr = err.message; return null; })]);
       if (mine !== learn.seq) return;
       if (!texts[0] && !texts[1]) { lnStatus('학습 결과 없음', true); return; }
       var st = texts[1] ? JSON.parse(await Seal.open(JSON.parse(texts[1]), pass)) : null;
       var res = texts[0] ? JSON.parse(await Seal.open(JSON.parse(texts[0]), pass)) : null;
+      if (texts[2]) {
+        try { tilt = TiltView.check(JSON.parse(await Seal.open(JSON.parse(texts[2]), pass))); } catch (err) { tiltErr = err.message; }
+      }
       if (mine !== learn.seq) return;
-      learn.res = res; learn.st = st;
+      learn.res = res; learn.st = st; learn.tilt = tilt;
       $('lnPassCtl').hidden = true; $('lnOpen').hidden = true; $('lnRefresh').hidden = false;
       var running = !!st && st.state === 'running', parts = [];
       if (running) parts.push('학습 중 · 묶음 ' + st.done + ' / ' + st.total + ' · 시작 ' + st.started);
@@ -2550,6 +3144,7 @@ tr.gap td { color: var(--muted); text-align: center; }
         parts.push('학습 ' + res.made + ' · 자료 ' + res.days.length + '일 · ' + res.days[0] + ' ~ ' + res.days[res.days.length - 1]);
         parts.push('호가 간격 ' + c.dist + 'bp · 주문 지연 ' + c.lagF + ' · ' + c.lagU + '초 · ' + HMODES[c.hmode]);
       }
+      if (tiltErr) parts.push('TIME 덜/더 헷지 자료 못 읽음 · ' + tiltErr);
       lnStatus(parts.join(' · '));
       if (running) learn.timer = setTimeout(lnLoad, 60000);
     } catch (err) {
@@ -2567,16 +3162,14 @@ tr.gap td { color: var(--muted); text-align: center; }
   $('lnRefresh').addEventListener('click', function () { if (learn.pass) lnLoad(); });
   $('lnEtf').addEventListener('change', lnDraw);
   $('ln5B').addEventListener('change', lnDraw);   
-  var TABS = { sim: ['tabSim', 'viewSim'], cross: ['tabCross', 'viewCross'], learn: ['tabLearn', 'viewLearn'] };
+  var TABS = { sim: ['tabSim', 'viewSim'], cross: ['tabCross', 'viewCross'], tilt: ['tabTilt', 'viewTilt'], learn: ['tabLearn', 'viewLearn'] };
   function showTab(name) {
     Object.keys(TABS).forEach(function (k) { $(TABS[k][0]).setAttribute('aria-selected', k === name ? 'true' : 'false'); $(TABS[k][1]).hidden = k !== name; });
-    lnLock();
+    lnLock(); TiltView.lock();
     if (name !== 'sim') rpStop();
-    if (name === 'learn') $('lnPass').focus(); else if (name === 'cross') CrossView.show(); else if (last) { draw(); rpDraw(); }
+    if (name === 'learn') $('lnPass').focus(); else if (name === 'tilt') $('tlPass').focus(); else if (name === 'cross') CrossView.show(); else if (last) { draw(); rpDraw(); }
   }
-  $('tabSim').addEventListener('click', function () { showTab('sim'); });
-  $('tabCross').addEventListener('click', function () { showTab('cross'); });
-  $('tabLearn').addEventListener('click', function () { showTab('learn'); });
+  Object.keys(TABS).forEach(function (k) { $(TABS[k][0]).addEventListener('click', function () { showTab(k); }); });
   var sample = $('tickdata').textContent.trim();
   if (sample) { setData(fromSample(JSON.parse(sample))); status('내장 표본 ' + DS.day); } else $('empty').hidden = false;
   var hash = new URLSearchParams(location.hash.slice(1)), preset = G.parseRepo(hash.get('repo'));
