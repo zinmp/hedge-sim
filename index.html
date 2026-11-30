@@ -3740,7 +3740,7 @@ tr.gap td { color: var(--muted); text-align: center; }
       }
       var cumQ = 0;
       return { who: who, desc: '고른 기간의 시험 날 합 · 시험 날마다 그 앞날로만 배운 점수(기간과 상관없이 전체 학습의 값)', cards: cards,
-        chart: { cum: true, series: pk.qs.slice(0).reverse().slice(0, 2).map(function (q) { return { name: '상위 ' + (q * 100) + '% 누적', values: tests.map(function (x) { return cellOf(x, q, 'none').krw; }) }; }), days: tests.map(function (x) { return x.day; }) },
+        chart: { cum: true, series: [pk.main, pk.qs[0]].map(function (q) { return { name: '상위 ' + (q * 100) + '% 누적', values: tests.map(function (x) { return cellOf(x, q, 'none').krw; }) }; }), days: tests.map(function (x) { return x.day; }) },
         table: { cap: '시험 날별 — 손절 없음 · 건수 · 그날 손익', head: ['날짜', '배운 날', '후보'].concat(pk.qs.map(function (q) { return '상위 ' + (q * 100) + '%'; })).concat(['고르지 않음', '상위 ' + (pk.main * 100) + '% 누적']),
           rows: tests.map(function (x) { cumQ += cellOf(x, pk.main, 'none').krw; return [x.day, x.train + '일', ui.cnt(x.cand) + '번'].concat(pk.qs.map(function (q) { var c = cellOf(x, q, 'none'); return ui.cnt(c.n) + '건 · ' + won(c.krw); }))
             .concat([ui.cnt(x.base.n) + '건 · ' + won(x.base.krw), won(cumQ)]); }) },
@@ -3821,10 +3821,18 @@ tr.gap td { color: var(--muted); text-align: center; }
     });
     if (wide) {
       var ends = series.map(function (s) { var v = s.values[N - 1]; return v == null ? null : { s: s, v: v, y: Y(v), ly: Y(v) }; }).filter(Boolean);
-      if (ends.length === 2 && Math.abs(ends[0].ly - ends[1].ly) < 32) { var mid = (ends[0].ly + ends[1].ly) / 2, up = ends[0].ly <= ends[1].ly ? 0 : 1; ends[up].ly = mid - 16; ends[1 - up].ly = mid + 16; }
+      var top = m.t + 10, bottom = m.t + ph - 12;
+      ends.forEach(function (e) { e.ly = Math.max(top, Math.min(bottom, e.ly)); });
+      if (ends.length === 2) {
+        var hi2 = ends[0].ly <= ends[1].ly ? ends[0] : ends[1], lo2 = hi2 === ends[0] ? ends[1] : ends[0];
+        if (lo2.ly - hi2.ly < 32) {
+          var mid = (hi2.ly + lo2.ly) / 2;
+          hi2.ly = Math.max(top, mid - 16); lo2.ly = hi2.ly + 32;
+          if (lo2.ly > bottom) { lo2.ly = bottom; hi2.ly = bottom - 32; }
+        }
+      }
       ends.forEach(function (e) {
         var cx = X(N - 1);
-        e.ly = Math.max(m.t + 10, Math.min(m.t + ph - 12, e.ly));
         h.push('<text x="' + (cx + 13).toFixed(1) + '" y="' + (e.ly - 2).toFixed(1) + '" fill="var(--ink-2)" font-size="11.5">' + e.s.name + '</text>');
         h.push('<text x="' + (cx + 13).toFixed(1) + '" y="' + (e.ly + 12).toFixed(1) + '" fill="var(--ink)" font-size="12" font-weight="600">' + f(e.v) + '</text>');
       });
