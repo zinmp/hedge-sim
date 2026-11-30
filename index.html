@@ -466,6 +466,8 @@ tr.gap td { color: var(--muted); text-align: center; }
         <button type="button" role="tab" data-ln="4" aria-selected="false">헷지</button>
         <button type="button" role="tab" data-ln="5" aria-selected="false">ETF 교차 헷지</button>
         <button type="button" role="tab" data-ln="6" aria-selected="false">TIME 덜/더 헷지</button>
+        <button type="button" role="tab" data-ln="7" aria-selected="false">호가 속도</button>
+        <button type="button" role="tab" data-ln="8" aria-selected="false">신호 골라 사기</button>
       </nav>
       <div class="main lnpage" data-page="0">
         <section class="panel">
@@ -595,6 +597,40 @@ tr.gap td { color: var(--muted); text-align: center; }
           <h2>근거 · 기간별</h2>
           <div class="say" id="ln6Say"></div>
           <div class="tscroll"><table id="ln6Table"></table></div>
+        </section>
+      </div>
+      <div class="main lnpage" data-page="7" hidden>
+        <div class="two">
+          <section class="panel"><h2>무엇을 보려는 학습인가</h2><dl class="goal" id="ln7Goal"></dl></section>
+          <section class="panel"><h2>지금까지 결론</h2><div class="now" id="ln7Now"></div></section>
+        </div>
+        <section class="panel">
+          <h2>근거 · 호가를 고치는 속도별</h2>
+          <div class="say" id="ln7Say"></div>
+          <div class="stats" id="ln7Stats"></div>
+          <div class="lnsub" id="ln7Body">
+            <p class="cap" id="ln7Cap"></p>
+            <div class="tscroll"><table id="ln7Table"></table></div>
+            <p class="cap">종목별 — 늦은 LP 와 0.1초에 고친 호가, 체결 10초 뒤</p>
+            <div class="tscroll"><table id="ln7Etfs"></table></div>
+          </div>
+        </section>
+      </div>
+      <div class="main lnpage" data-page="8" hidden>
+        <div class="two">
+          <section class="panel"><h2>무엇을 보려는 학습인가</h2><dl class="goal" id="ln8Goal"></dl></section>
+          <section class="panel"><h2>지금까지 결론</h2><div class="now" id="ln8Now"></div></section>
+        </div>
+        <section class="panel">
+          <h2>근거 · 얼마나 골라서 사나</h2>
+          <div class="say" id="ln8Say"></div>
+          <div class="stats" id="ln8Stats"></div>
+          <div class="lnsub" id="ln8Body">
+            <p class="cap" id="ln8Cap"></p>
+            <div class="tscroll"><table id="ln8Table"></table></div>
+            <p class="cap">날짜별 — 그날 전까지의 자료로 배운 점수로 그날 거래(손절 없음) · 건수 · 그날 손익</p>
+            <div class="tscroll"><table id="ln8Days"></table></div>
+          </div>
         </section>
       </div>
     </div>
@@ -1596,7 +1632,11 @@ tr.gap td { color: var(--muted); text-align: center; }
     { name: 'ETF 교차 헷지', ask: '한 ETF 를 선물 · 환 헷지 없이 사고팔다가, 장 막판에 남은 잔고만큼을 같은 지수의 다른 ETF 로 맞추면 손익이 어떻게 되는지. 그렇게 며칠 쌓아 한쪽은 설정, 다른 쪽은 환매로 풀면 어떤지.',
       use: '선물 · 환선물 대신 다른 ETF 로 헷지해도 되는지, 몇 시에 · 시장가와 지정가 중 무엇으로 맞출지, 어느 종목이 호가 충격이 작은지를 정합니다.' },
     { name: 'TIME 덜/더 헷지', ask: 'TIME 액티브 ETF 두 종목에서, 미국 장 한가운데(미 동부 12시 · 지금은 한국 새벽 2시, 서머타임에는 1시)에 구성종목이 지수보다 더 올랐는지를 보고 선물을 덜 또는 더 헷지했다가 미국 마감에 닫으면 버는지. 그리고 헷지하지 않고 두었다가 장 막판에 헷지하는 것과 견주면 어떤지. 2년 연구로 찾은 규칙이 연구 뒤에도 맞는지.',
-      use: '새벽 덜/더 헷지를 실제로 할지, 한다면 몇 시에 · 몇 계약을 할지 정합니다.' }];
+      use: '새벽 덜/더 헷지를 실제로 할지, 한다면 몇 시에 · 몇 계약을 할지 정합니다.' },
+    { name: '호가 속도', ask: '선물 · 환율이 움직일 때 우리 LP 호가를 얼마나 빨리 고쳐야 좋은 체결이 되는지. 남들처럼 늦게 따라가면 얼마나 손해인지, 급하게 움직일 때 털릴 쪽 호가를 잠깐 빼면 나아지는지.',
+      use: 'MMM 에 rNAV 를 보내고 호가를 고치는 속도의 목표를 정하고, 급변 때 호가 빼기를 넣을지 정합니다.' },
+    { name: '신호 골라 사기', ask: '선물 · 환율이 먼저 움직여 ETF 가 1틱 넘게 오를(내릴) 것 같을 때, 가장 확실한 순간만 골라 시장가로 사서(팔아서) 1틱 위(아래)에서 정리하면 버는지. 헷지 없이, 수수료 없이(LP).',
+      use: 'MMM 으로 직접 매매를 할지, 한다면 신호를 얼마나 골라서(상위 몇 %) 할지 정합니다.' }];
   var NT = TOPICS.length - 1;   
   function goal(ui, host, rows) {
     host.textContent = '';
@@ -1609,6 +1649,107 @@ tr.gap td { color: var(--muted); text-align: center; }
     c.points.forEach(function (t) { if (t) ul.appendChild(ui.el('li', null, t)); });
     if (ul.firstChild) host.appendChild(ul);
     if (c.next) host.appendChild(ui.el('p', 'cap', '더 볼 것 — ' + c.next));
+  }
+  var TIGER = '133690';
+  function tick(v, d) { return v == null ? '–' : (v > 0 ? '+' : (v < 0 ? '−' : '')) + Math.abs(v).toFixed(d == null ? 2 : d) + '틱'; }
+  function fastPart(ui, res, code, names) {
+    var $ = ui.$, fx = res.fast, body, box;
+    var none = function (why) { return { head: why, points: [], next: null, state: '자료 모자람' }; };
+    var out = { C7: none('시세망 자료(체결 건별 · 호가 잔량)가 있는 날이 아직 없어 계산하지 못했습니다.'), C8: none('시세망 자료(체결 건별 · 호가 잔량)가 있는 날이 아직 없어 계산하지 못했습니다.'),
+      how7: null, how8: null, prog: '시세망 자료 없음' };
+    ['ln7Body', 'ln8Body'].forEach(function (id) { $(id).hidden = !fx; });
+    if (!fx) { say(ui, $('ln7Say'), ['자료 없음']); say(ui, $('ln8Say'), ['자료 없음']); $('ln7Stats').textContent = ''; $('ln8Stats').textContent = ''; return out; }
+    var sp = fx.speed, pk = fx.pick, nm = function (c) { return names[c] || fx.names[c] || c; };
+    out.prog = '시세망 자료(체결 건별 · 호가 잔량) ' + sp.days.length + '일 — ' + sp.days.join(' · ') + ' · 마지막 학습 ' + res.made;
+    var one = code !== 'ALL' && sp.etfs[code], sg = one ? sp.etfs[code] : sp.groups.all, sgName = one ? nm(code) : '전 종목';
+    var V = function (key) { return sg.cells.filter(function (c) { return c.key === key; })[0]; };
+    var lag1 = V('lag1'), lag10 = V('lag10'), lag30 = V('lag30'), follow = V('follow'), pull = V('pull');
+    out.how7 = '0.1초 단위로, 우리 호가(매수 = 적정가 내림 · 매도 = 적정가 올림, 시장의 반대 1호가 안쪽)를 다섯 가지 속도로 고쳐 가며, 거래소 체결 건별 · 호가 잔량으로 우리 줄 순서를 따라가 체결을 판정합니다(가격 · 시간 우선 — 같은 값에 먼저 걸린 잔량이 다 체결돼야 우리 차례). ' +
+      '체결마다 10초 뒤 시장 중간값이 체결가보다 우리 쪽으로 얼마나 가 있었는지로 좋은 체결이었나를 잽니다. 적정가 = 60초 평균 기준 × 선물 × 환율. 값은 호가 잔량 기록(호가 전문)으로 셉니다.';
+    if (lag1 && follow && lag1.m10 != null && follow.m10 != null) {
+      var better = lag1.m10 > follow.m10, sum = function (c) { return c.m10 * c.perDay; };
+      out.C7 = { state: sg.days + '일 치 · 체결은 가정',
+        head: better ? '우리 호가를 0.1초에 고치면 늦은 LP(시장 따라가기)보다 체결이 좋습니다 — 체결 10초 뒤 평균 ' + tick(lag1.m10) + ' 대 ' + tick(follow.m10) + '(' + sgName + ').'
+          : '호가를 0.1초에 고쳐도 늦은 LP(시장 따라가기)보다 낫지 않았습니다 — 체결 10초 뒤 평균 ' + tick(lag1.m10) + ' 대 ' + tick(follow.m10) + '(' + sgName + ').',
+        points: ['고치는 속도별 체결 1억 원당 — 3초 늦게 ' + per100m(ui, lag30.bp10) + ' · 1초 늦게 ' + per100m(ui, lag10.bp10) + ' · 0.1초 ' + per100m(ui, lag1.bp10) + ' · 늦은 LP ' + per100m(ui, follow.bp10) + '.',
+          '하루 체결 수 — 0.1초 ' + ui.cnt(lag1.perDay) + '건 · 늦은 LP ' + ui.cnt(follow.perDay) + '건(우리 주문을 1주로 본 수).',
+          pull && pull.m10 != null ? '급변 때 털릴 쪽 호가를 3초 빼면 건당 ' + tick(pull.m10) + ' · 하루 ' + ui.cnt(pull.perDay) + '건 — ' +
+            (sum(pull) > sum(lag1) ? '합계가 늘었습니다.' : '건당은 비슷하거나 낫지만 체결이 줄어 합계는 늘지 않았습니다.') : null,
+          '번 날 — 0.1초 ' + lag1.winDays + ' / ' + sg.days + '일 · 늦은 LP ' + follow.winDays + ' / ' + sg.days + '일.'],
+        next: '실제 끝에서 끝 지연(선물 틱 → 거래소의 우리 호가가 바뀐 시각)을 재서 표의 몇 초 칸에 해당하는지 맞추기. 날이 쌓여도 같은지.' };
+    }
+    say(ui, $('ln7Say'), [
+      '숫자는 우리 호가가 체결된 뒤 10초가 지났을 때 시장 중간값이 체결가보다 우리 쪽으로 얼마나 가 있었나입니다. + 면 좋은 체결(싸게 사고 비싸게 판 것), − 면 체결하자마자 손해 보는 체결입니다. "1억 원당"은 그 차이를 체결 금액 1억 원에 대한 돈으로 바꾼 것입니다.',
+      '※ 우리 주문은 아주 작다고(1주) 봤습니다. 줄 순서는 거래소 호가 잔량 · 체결 건별로 따라갔지만, 큰 수량을 걸면 이보다 덜 체결됩니다.',
+      '※ 헷지 비용은 빼지 않았습니다(어느 속도든 같다고 봄). 시세망 자료가 있는 날만 셉니다.']);
+    box = $('ln7Stats'); box.textContent = '';
+    if (lag1) {
+      ui.stat(box, 'lead', '0.1초에 고친 호가 · 체결 10초 뒤', tick(lag1.m10), '1억 원당 ' + per100m(ui, lag1.bp10), 'var(--s1)');
+      ui.stat(box, '', '늦은 LP · 체결 10초 뒤', tick(follow.m10), '1억 원당 ' + per100m(ui, follow.bp10));
+      ui.stat(box, '', '하루 체결(0.1초)', ui.cnt(lag1.perDay) + '건', sg.days + '일 평균');
+    }
+    $('ln7Cap').textContent = '고치는 방식별 — ' + sgName + ' · ' + sg.days + '일 평균';
+    body = ui.head($('ln7Table'), ['고치는 방식', '하루 체결', '체결 10초 뒤', '1억 원당', '1초 뒤', '60초 뒤', '좋은 · 나쁜 체결', '번 날']);
+    sg.cells.forEach(function (c) {
+      var row = body.insertRow(); if (c.key === 'lag1' || c.key === 'follow') row.className = 'pick';
+      ui.cells(row, [c.name, ui.cnt(c.perDay) + '건', tick(c.m10), per100m(ui, c.bp10), tick(c.m1), tick(c.m60), pct(c.good) + ' · ' + pct(c.bad), c.winDays + ' / ' + sg.days + '일']);
+    });
+    body = ui.head($('ln7Etfs'), ['종목', '늦은 LP 체결 10초 뒤', '0.1초 체결 10초 뒤', '0.1초 하루 체결', '0.1초 번 날']);
+    Object.keys(sp.etfs).forEach(function (c) {
+      var e = sp.etfs[c], f0 = e.cells.filter(function (x) { return x.key === 'follow'; })[0], f1 = e.cells.filter(function (x) { return x.key === 'lag1'; })[0], row = body.insertRow();
+      if (c === code) row.className = 'pick';
+      ui.cells(row, [nm(c), tick(f0.m10), tick(f1.m10), ui.cnt(f1.perDay) + '건', f1.winDays + ' / ' + e.days + '일']);
+    });
+    var gk = code === TIGER ? 'tiger' : 'rest', pg = pk.groups[gk], gName = gk === 'tiger' ? 'TIGER 나스닥' : 'TIGER 나스닥 뺀 종목', nt = pg ? pg.tests.length : 0;
+    out.how8 = '0.1초마다, 3초 앞 신호(3초 전 ETF 값 × 그동안 선물 · 환율이 움직인 만큼 − 지금 ETF 값)가 1틱을 넘고 호가폭이 1틱인 순간이 후보입니다. 그 순간의 단서 ' + pk.features.length + '가지에 점수를 매기는 식을 그날 전까지의 자료로만 만들고, 다음 날 후보 가운데 점수가 높은 것만 거래합니다. ' +
+      '사는 값 = 0.1초 뒤 매도1(그 1호가 잔량만큼만, 최대 1,000주 · 그새 매도1 이 오르면 안 삼) · 파는 값 = 매수1 이 산 값 + 1틱이 되면 그 값, 10초 안에 안 되면 그때 매수1(내릴 때는 거꾸로). 값은 모두 호가 잔량 기록으로 셉니다. TIGER 나스닥은 틱이 가격 대비 작아 따로 배웁니다.';
+    var cellOf = function (q, stop) { return pg.cells.filter(function (c) { return c.q === q && c.stop === stop; })[0]; };
+    if (nt) {
+      var main = cellOf(pk.main, 'none'), wide = cellOf(pk.qs[0], 'none'), cut = cellOf(pk.main, 'tick'), base = pg.base, other = pk.groups[gk === 'tiger' ? 'rest' : 'tiger'];
+      var oMain = other && other.tests.length ? other.cells.filter(function (c) { return c.q === pk.qs[0] && c.stop === 'none'; })[0] : null;
+      out.C8 = { state: '시험 ' + nt + '일 · 체결은 가정',
+        head: gName + ': 신호 100번 중 가장 확실한 ' + (pk.main * 100) + '번만 사면 하루 ' + ui.cnt(main.perDay) + '건 · 건당 ' + tick(main.pnl) + ' · 하루 ' + ui.krw(main.krwDay, true) + '입니다(시험 ' + nt + '일 중 번 날 ' + main.winDays + '일).',
+        points: ['고르지 않고 후보를 다 사면 건당 ' + tick(base.pnl) + ' · 하루 ' + ui.krw(base.krwDay, true) + ' — 버는 것은 고르기 덕분입니다.',
+          '넓혀서 상위 ' + (pk.qs[0] * 100) + '% 면 하루 ' + ui.cnt(wide.perDay) + '건 · 건당 ' + tick(wide.pnl) + ' · 하루 ' + ui.krw(wide.krwDay, true) + '(번 날 ' + wide.winDays + ' / ' + nt + '일).',
+          '+1틱에 판 비율 ' + pct(main.tp) + ' · 이긴 건 평균 ' + tick(main.win) + ' · 진 건 평균 ' + tick(main.loss) + ' · 평균 ' + ui.cnt(main.qty) + '주.',
+          '1틱 더 밀리면 바로 정리(손절)하면 건당 ' + tick(cut.pnl) + ' · 하루 ' + ui.krw(cut.krwDay, true) + ' — ' + (cut.krwDay > main.krwDay ? '나아졌습니다.' : '오히려 줄었습니다(오를 것을 중간에 턴 몫).'),
+          oMain ? (gk === 'tiger' ? 'TIGER 나스닥 뺀 종목' : 'TIGER 나스닥') + '(따로 배움) 상위 ' + (pk.qs[0] * 100) + '% — 하루 ' + ui.cnt(oMain.perDay) + '건 · 건당 ' + tick(oMain.pnl) + ' · 하루 ' + ui.krw(oMain.krwDay, true) + '(번 날 ' + oMain.winDays + ' / ' + other.tests.length + '일).' : null],
+        next: '시험 날이 쌓여도 번 날이 대부분인지(지금 ' + nt + '일). 실제 MMM 주문 지연 · 같은 신호를 보는 다른 곳과의 경쟁은 아직 넣지 못했습니다.' };
+    } else if (pg) {
+      out.C8 = none('시험할 날이 모자랍니다 — 점수를 배울 날 ' + pk.minTrain + '일 뒤의 날부터 시험합니다(지금 시세망 자료 ' + pg.learnDays.length + '일).');
+    }
+    var w = pg && pg.weights ? pg.weights.map(function (v, i) { return { v: v, n: pk.features[i] }; }).sort(function (a, b) { return Math.abs(b.v) - Math.abs(a.v); }).slice(0, 3) : [];
+    say(ui, $('ln8Say'), [
+      '거래 한 번 = 후보 순간에 시장가로 사서(팔아서) +1틱에 정리. 같은 종목은 앞 거래가 끝나야 다음 거래를 합니다. 원 = 실제로 산 수량(1호가 잔량, 최대 1,000주) × 값 차이, 수수료 0(LP).',
+      '점수는 시험하는 날보다 앞선 날의 자료로만 만듭니다 — 시험 날 자료는 점수를 만들 때 쓰지 않습니다. "상위 몇 %" 는 앞선 날 후보의 점수로 정한 문턱입니다.',
+      w.length ? '점수에서 무게가 큰 단서(가장 최근 시험 날 기준) — ' + w.map(function (x) { return x.n + (x.v > 0 ? '(클수록 좋음)' : '(작을수록 좋음)'); }).join(' · ') + '.' : null,
+      '※ 0.1초 뒤 그 1호가를 남보다 먼저 다 가져간다고 봤고, 팔 때 매수1 잔량이 산 수량보다 적은 경우는 아직 따지지 않았습니다. 실제로는 이보다 나쁩니다.']);
+    box = $('ln8Stats'); box.textContent = '';
+    $('ln8Body').hidden = !nt;
+    if (!nt) return out;
+    var m0 = cellOf(pk.main, 'none');
+    ui.stat(box, 'lead', '하루 손익 · 상위 ' + (pk.main * 100) + '%', ui.krw(m0.krwDay, true), gName + ' · 시험 ' + nt + '일 평균', 'var(--s1)');
+    ui.stat(box, '', '건당', tick(m0.pnl), '+1틱에 판 비율 ' + pct(m0.tp));
+    ui.stat(box, '', '번 날', m0.winDays + ' / ' + nt + '일', '고르지 않으면 ' + pg.base.winDays + ' / ' + nt + '일');
+    $('ln8Cap').textContent = '고른 범위 · 손절별 — ' + gName + ' · 시험 날 평균';
+    var stopName = { none: '없음(10초 뒤 정리)', tick: '1틱 더 밀리면 정리' };
+    body = ui.head($('ln8Table'), ['고른 범위', '손절', '하루 건수', '+1틱에 판 비율', '건당', '이긴 건 · 진 건 평균', '평균 수량', '하루 손익', '번 날']);
+    pg.cells.concat([pg.base]).forEach(function (c) {
+      var row = body.insertRow(); if (c.q === pk.main && c.stop === 'none') row.className = 'pick';
+      ui.cells(row, [c.q == null ? '고르지 않음(후보 전부)' : '상위 ' + (c.q * 100) + '%', stopName[c.stop], ui.cnt(c.perDay) + '건', pct(c.tp), tick(c.pnl), tick(c.win) + ' · ' + tick(c.loss),
+        ui.cnt(c.qty) + '주', ui.krw(c.krwDay, true), c.winDays + ' / ' + nt + '일']);
+    });
+    var heads = ['시험 날', '배운 날', '후보'];
+    pk.qs.forEach(function (q) { heads.push('상위 ' + (q * 100) + '%'); });
+    heads.push('고르지 않음');
+    body = ui.head($('ln8Days'), heads);
+    pg.tests.forEach(function (t) {
+      var vals = [t.day, t.train + '일', ui.cnt(t.cand) + '번'];
+      pk.qs.forEach(function (q) { var c = t.cells.filter(function (x) { return x.q === q && x.stop === 'none'; })[0]; vals.push(ui.cnt(c.n) + '건 · ' + ui.krw(c.krw, true)); });
+      vals.push(ui.cnt(t.base.n) + '건 · ' + ui.krw(t.base.krw, true));
+      ui.cells(body.insertRow(), vals);
+    });
+    return out;
   }
   function draw(ui, res, code, st, tilt) {
     var $ = ui.$, lead = res.lead[code], imp = res.impact[code], un = res.unhedged[code], lg = lead && lead.lag, box, body, k;
@@ -1702,6 +1843,8 @@ tr.gap td { color: var(--muted); text-align: center; }
     $('ln6Table').hidden = !TL;
     body = ui.head($('ln6Table'), TL ? TL.table.head : []);
     if (TL) TL.table.rows.forEach(function (r) { ui.cells(body.insertRow(), r); });
+    var FP = fastPart(ui, res, code, names);
+    C[7] = FP.C7; C[8] = FP.C8;
     var prog = '자료 ' + period + ' · 마지막 학습 ' + res.made + (running ? ' · 지금 새 자료를 학습하는 중(묶음 ' + st.done + ' / ' + st.total + ')' : '');
     var how = [null,
       '1초 단위로, 선물 · 환율이 움직인 뒤 ETF 호가가 몇 초에 걸쳐 따라오는지(' + Math.abs(res.lags[0]) + '초 전 ~ ' + res.lags[res.lags.length - 1] + '초 뒤)를 잽니다. 예측은 앞쪽 자료로 규칙을 만들고, 규칙을 만들 때 쓰지 않은 뒤쪽 자료에서 맞는지 봅니다.',
@@ -1711,11 +1854,11 @@ tr.gap td { color: var(--muted); text-align: center; }
         ui.clock(Math.max.apply(null, closes)) + ')를 같은 체결에 돌려, 아끼는 비용 · 방향 운 · 손익 흔들림으로 나눠 봅니다.',
       cx ? '시뮬레이터와 같은 체결을 하루 ' + ui.krw(cx.amount, false) + ' 어치로 줄여, 선물 · 환 헷지 없이 쌓은 잔고를 맞추는 시각 ' + cx.times.length + '가지 × 주문 2가지(시장가 · 지정가 ' + cx.wait +
         '초)로 다른 ETF 에 같은 금액만큼 반대로 냅니다. 시장가는 그 순간 호가 잔량을 1호가부터 먹는 것으로 계산해 호가 충격을 잽니다. 손익은 장 끝 적정가(선물 · 달러선물로 다시 계산한 값)로 평가합니다.' : null,
-      TL ? TL.how : null];
+      TL ? TL.how : null, FP.how7, FP.how8];
     var size = [null, p3.n ? '1초 단위로 ' + ui.cnt(p3.n) + '번 봄' : null, un ? '한쪽 체결 ' + ui.cnt(un.n) + '번' : null, '종목 ' + res.etfs.length + '개 · 지금 보는 것 ' + names[code],
       '전 종목 합 · 추천은 ' + hg.minDays + '일 치부터', cp ? names[ca] + ' ↔ ' + names[cb] + ' · ' + cp.days + '일' : null];
     for (k = 1; k <= NT; k++) {
-      var progK = k === 6 ? (TL ? TL.prog : '자료 없음') : prog + (size[k] ? ' · ' + size[k] : '');
+      var progK = k === 6 ? (TL ? TL.prog : '자료 없음') : (k >= 7 ? FP.prog : prog + (size[k] ? ' · ' + size[k] : ''));
       goal(ui, $('ln' + k + 'Goal'), [['알고 싶은 것', TOPICS[k].ask], ['재는 방법', how[k]], ['쓰는 곳', TOPICS[k].use], ['진행', progK]]);
       now(ui, $('ln' + k + 'Now'), C[k]);
     }
