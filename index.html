@@ -1854,7 +1854,8 @@ tr.gap td { color: var(--muted); text-align: center; }
     res.etfs.forEach(function (e) { names[e.code] = e.name; });
     var p3 = lead.pred.filter(function (p) { return p.h === 3; })[0];
     var h60 = imp.hz.filter(function (x) { return x.H === 60; })[0], h1 = imp.hz[0], hLong = imp.hz[imp.hz.length - 1], hasImp = !!h60 && h60.bF != null;
-    var hg = res.hedge, isBase = function (r) { return r.ratio === hg.base.ratio && r.close === hg.base.close; };
+    var hg = res.hedge || { days: 0, minDays: 10, best: null, base: { ratio: 100, close: 22500 }, rows: [], riskKind: 'daily' };
+    var isBase = function (r) { return r.ratio === hg.base.ratio && r.close === hg.base.close; };
     var isBest = function (r) { return !!hg.best && r.ratio === hg.best.ratio && r.close === hg.best.close; };
     var baseRow = hg.rows.filter(isBase)[0], ex = hg.rows.filter(function (r) { return r.ratio === 95 && r.close === hg.base.close; })[0];
     var W = res.waitMain, wMain = un ? un.waits.filter(function (w) { return w.W === W; })[0] : null;
@@ -1901,7 +1902,7 @@ tr.gap td { color: var(--muted); text-align: center; }
     C[4] = { state: hg.best ? '추천 있음' : '추천 전 · ' + hg.days + ' / ' + hg.minDays + '일',
       head: hg.best ? '장중에는 ' + hg.best.ratio + '% 만 헷지하고 ' + ui.clock(hg.best.close) + ' 에 나머지를 하는 조합이 가장 좋았습니다.'
         : '아직 추천을 내지 않습니다 — ' + hg.minDays + '일 치가 쌓여야 합니다(지금 ' + hg.days + '일).',
-      points: ['체결될 때마다 전부(100%) 헷지하면 하루 손익은 ' + ui.krw(baseRow.mean, true) + ' 입니다(전 종목 합).',
+      points: [baseRow ? '체결될 때마다 전부(100%) 헷지하면 하루 손익은 ' + ui.krw(baseRow.mean, true) + ' 입니다(전 종목 합).' : '체결 건별 자료(시세망)가 있는 날이 아직 없어 계산하지 못했습니다.',
         ex ? '95% 만 헷지하면 선물 수수료 · 호가 비용을 하루 ' + ui.krw(ex.saving, false) + ' 아끼지만, 헷지 안 된 물량 때문에 손익이 하루 ' + ui.krw(ex.risk, false) + ' 쯤 흔들립니다' +
           (ex.saving > 0 ? '(아끼는 돈의 ' + ui.cnt(ex.risk / ex.saving) + '배).' : '.') : null,
         hg.best ? null : '하루 이틀 자료에서 덜 헷지한 쪽이 좋아 보이는 것은 대부분 "방향 운"입니다 — 헷지 안 한 물량이 마침 유리한 쪽으로 움직였을 뿐입니다.'],
@@ -1947,8 +1948,8 @@ tr.gap td { color: var(--muted); text-align: center; }
       '1초 단위로, 선물 · 환율이 움직인 뒤 ETF 호가가 몇 초에 걸쳐 따라오는지(' + Math.abs(res.lags[0]) + '초 전 ~ ' + res.lags[res.lags.length - 1] + '초 뒤)를 잽니다. 예측은 앞쪽 자료로 규칙을 만들고, 규칙을 만들 때 쓰지 않은 뒤쪽 자료에서 맞는지 봅니다.',
       '한쪽 체결이 생길 때마다 세 가지 행동(① 바로 시장가 반대매매 ② 반대편 우리 호가에 걸고 기다리기 ③ 선물 헷지)의 결과를 체결 1억 원당 손익으로 견줍니다. 상황(시장 호가 간격 × 체결 직전 선물 움직임 × 체결된 호가)마다 가장 나은 행동을 고르는 규칙을 만들어, 규칙을 만들 때 쓰지 않은 자료에 써 봅니다.',
       'ETF 가격 움직임을 선물 · 환율 움직임으로 설명하는 식을 ' + (h1 ? span(h1.H) + ' ~ ' + span(hLong.H) : '여러') + ' 단위로 맞춰, 선물 · 환율이 1% 움직일 때 ETF 가 몇 % 움직이는지와 설명되는 몫을 봅니다. 종목별 · 시간대별로도 나눕니다.',
-      '장중 헷지 비율 ' + ratios.length + '가지(' + Math.max.apply(null, ratios) + ' ~ ' + Math.min.apply(null, ratios) + '%) × 나머지를 헷지하는 시각 ' + closes.length + '가지(' + ui.clock(Math.min.apply(null, closes)) + ' ~ ' +
-        ui.clock(Math.max.apply(null, closes)) + ')를 같은 체결에 돌려, 아끼는 비용 · 방향 운 · 손익 흔들림으로 나눠 봅니다.',
+      ratios.length ? '장중 헷지 비율 ' + ratios.length + '가지(' + Math.max.apply(null, ratios) + ' ~ ' + Math.min.apply(null, ratios) + '%) × 나머지를 헷지하는 시각 ' + closes.length + '가지(' + ui.clock(Math.min.apply(null, closes)) + ' ~ ' +
+        ui.clock(Math.max.apply(null, closes)) + ')를 같은 체결에 돌려, 아끼는 비용 · 방향 운 · 손익 흔들림으로 나눠 봅니다.' : '장중 헷지 비율 × 나머지를 헷지하는 시각을 같은 체결에 돌려, 아끼는 비용 · 방향 운 · 손익 흔들림으로 나눠 봅니다.',
       cx ? '시뮬레이터와 같은 체결을 하루 ' + ui.krw(cx.amount, false) + ' 어치로 줄여, 선물 · 환 헷지 없이 쌓은 잔고를 맞추는 시각 ' + cx.times.length + '가지 × 주문 2가지(시장가 · 지정가 ' + cx.wait +
         '초)로 다른 ETF 에 같은 금액만큼 반대로 냅니다. 시장가는 그 순간 호가 잔량을 1호가부터 먹는 것으로 계산해 호가 충격을 잽니다. 손익은 장 끝 적정가(선물 · 달러선물로 다시 계산한 값)로 평가합니다.' : null,
       TL ? TL.how : null, FP.how7, FP.how8];
@@ -2057,7 +2058,7 @@ tr.gap td { color: var(--muted); text-align: center; }
       hg.best ? null : '※ 하루 이틀로는 방향 운이 결과를 정해 버리므로, ' + hg.minDays + '일 치가 쌓이기 전에는 표의 "손익 − 흔들림" 순서를 믿지 않습니다.'
     ]);
     box = $('ln4Stats'); box.textContent = '';
-    ui.stat(box, 'lead', '100% 헷지 · 하루 손익', ui.krw(baseRow.mean, true), '전 종목 합');
+    ui.stat(box, 'lead', '100% 헷지 · 하루 손익', baseRow ? ui.krw(baseRow.mean, true) : '–', '전 종목 합');
     if (ex) {
       ui.stat(box, '', '95% 헷지로 아끼는 비용', ui.krw(ex.saving, false), '하루 · 수수료 + 호가 비용');
       ui.stat(box, '', '95% 헷지의 손익 흔들림', ui.krw(ex.risk, false), hg.riskKind === 'daily' ? '날마다 달라지는 정도' : '하루 안에서 출렁이는 정도');
