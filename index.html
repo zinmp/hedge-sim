@@ -410,27 +410,35 @@ tr.gap td { color: var(--muted); text-align: center; }
     </div>
   </div>
   <div class="main" id="viewPeriod" hidden>
-    <form class="load" id="pdForm" aria-label="기간 누적">
-      <label>보기 <select id="pdKind"></select></label>
-      <label>종목 <select id="pdEtf"></select></label>
-      <label id="pdBCtl" hidden>맞추는 종목 <select id="pdB"></select></label>
-      <button type="button" class="btn" id="pdRecalc">지금 조건으로 다시 계산</button>
-      <button type="button" class="btn" id="pdBase" hidden>처음 조건 값으로</button>
+    <form class="load lnform" id="pdPassForm" aria-label="학습 열기">
+      <label id="pdPassCtl">학습 비밀번호 <input type="password" id="pdPass" autocomplete="off"></label>
+      <button type="submit" class="btn primary" id="pdOpen">학습 열기</button>
       <span class="meta num" id="pdStatus" role="status" aria-live="polite"></span>
     </form>
+    <section class="controls" aria-label="고르기">
+      <div class="ctl"><label for="pdTopic">주제</label><select id="pdTopic"></select></div>
+      <div class="ctl"><label for="pdMode">보기</label><select id="pdMode"></select></div>
+      <div class="ctl" id="pdDayCtl" hidden><label for="pdDay">날짜</label><select id="pdDay"></select></div>
+      <div class="ctl" id="pdRangeCtl"><label for="pdFrom">기간</label><div class="inl"><select id="pdFrom"></select><span class="hint">~</span><select id="pdTo"></select></div></div>
+      <div class="ctl"><label for="pdEtf" id="pdEtfLab">종목</label><select id="pdEtf"></select></div>
+      <div class="ctl" id="pdBCtl" hidden><label for="pdB">맞추는 종목</label><select id="pdB"></select></div>
+      <div class="ctl"><button type="button" class="btn" id="pdRecalc">지금 조건으로 다시 계산</button><button type="button" class="btn" id="pdBase" hidden>처음 조건 값으로</button></div>
+    </section>
     <div class="main" id="pdBody" hidden>
       <section class="panel">
         <h2 id="pdTitle">기간 누적</h2>
         <p class="cap" id="pdCond"></p>
         <div class="stats" id="pdStats"></div>
-        <div class="legend">
-          <span class="item"><span class="key" style="--c: var(--s1)"></span><span id="pdKey1">합계 누적</span></span>
-          <span class="item"><span class="key" style="--c: var(--s2)"></span><span id="pdKey2">확정 손익 누적</span></span>
+        <div class="fig" id="pdFig">
+          <div class="legend">
+            <span class="item"><span class="key" style="--c: var(--s1)"></span><span id="pdKey1"></span></span>
+            <span class="item"><span class="key" style="--c: var(--s2)"></span><span id="pdKey2"></span></span>
+          </div>
+          <div class="chart" id="pdChart" tabindex="0" role="img" aria-label="날짜별 선 차트"></div>
         </div>
-        <div class="chart" id="pdChart" tabindex="0" role="img" aria-label="날짜별 누적 손익 선 차트"></div>
       </section>
       <section class="panel">
-        <h2>날짜별</h2>
+        <h2 id="pdTableCap">날짜별</h2>
         <div class="tscroll"><table id="pdDays"></table></div>
         <ul class="notes" id="pdNotes"></ul>
       </section>
@@ -2663,146 +2671,1134 @@ tr.gap td { color: var(--muted); text-align: center; }
 <script>
 (function (root) {
   'use strict';
-  var PC = root.PeriodCore, L = root.TickZip, G = root.TickGit;
-  var PATH = 'learn/period.json', DATE = /^\d{4}-\d{2}-\d{2}$/;
+  var S = typeof module !== 'undefined' && module.exports ? require('./sim.js') : root.HedgeSim;
+  var STEP = 0.1, T0 = 300, T1 = 22500, EMA_N = 600;   
+  var TIGER = '133690';                                
+  var SPEED = { cool: 10, after: [10, 100, 600], main: 1,
+    variants: [
+      { key: 'follow', name: '시장 따라가기(늦은 LP)', follow: true },
+      { key: 'lag30', name: '적정가 · 3초 늦게 고침', lag: 30 },
+      { key: 'lag10', name: '적정가 · 1초 늦게 고침', lag: 10 },
+      { key: 'lag1', name: '적정가 · 0.1초에 고침', lag: 1 },
+      { key: 'pull', name: '0.1초 + 급변 때 털릴 쪽 호가 3초 빼기', lag: 1, pullX: 1, pullY: 30 }] };
+  var PICK = { delay: 1, hold: 100, gap: 10, qmax: 1000, minTrain: 2, qs: [0.02, 0.01, 0.005], stops: ['none', 'tick'], main: 0.005, iters: 300, rate: 0.1, l2: 1e-3,
+    features: ['1초 앞 신호', '3초 앞 신호', '10초 앞 신호', '선물 0.5초 움직임', '선물 2초 움직임', '환율 1초 움직임', 'ETF 가 이미 움직인 양', '1호가 잔량 쏠림',
+      '사는 쪽 1호가 잔량', '3초 체결 쏠림', '틱 크기(bp)', '60초 괴리', '시각'] };
+  var NF = PICK.features.length;
+  function r4(v) { return Math.round(v * 1e4) / 1e4; }
+  function grid(t, nn, n, f) {
+    var out = new Float64Array(n), i = 0;
+    for (var k = 0; k < n; k++) {
+      var tt = T0 + k * STEP;
+      while (i < nn - 1 && t[i + 1] <= tt + 1e-9) i++;
+      out[k] = f(i);
+    }
+    return out;
+  }
+  function usable(e) { return !e.needRec && e.src === 'krx' && !!e.depth && !!e.trades; }
+  function frame(ds, e) {
+    var d = e.depth, fut = ds.fut[e.fut].s, usd = ds.usd.s, n = Math.floor((T1 - T0) / STEP);
+    var g = { n: n, d: d, tr: e.trades,
+      ask: grid(d.t, d.n, n, function (i) { return d.q[i * 20] || NaN; }), aq: grid(d.t, d.n, n, function (i) { return d.q[i * 20 + 1] || 0; }),
+      bid: grid(d.t, d.n, n, function (i) { return d.q[i * 20 + 10] || NaN; }), bq: grid(d.t, d.n, n, function (i) { return d.q[i * 20 + 11] || 0; }),
+      fm: grid(fut.t, fut.n, n, function (i) { return (fut.b[i] + fut.a[i]) / 2; }), um: grid(usd.t, usd.n, n, function (i) { return (usd.b[i] + usd.a[i]) / 2; }),
+      mid: new Float64Array(n), tick: new Float64Array(n), z: new Float64Array(n), ema: new Float64Array(n), fair: new Float64Array(n),
+      flow: new Float64Array(n), tix: new Int32Array(n + 1), drow: new Int32Array(n) };
+    var em = NaN, k, ti = 0, cum = 0, di = -1;
+    for (k = 0; k < n; k++) {
+      g.mid[k] = (g.bid[k] + g.ask[k]) / 2; g.tick[k] = S.tickOf(g.mid[k]); g.z[k] = g.fm[k] * g.um[k];
+      g.fair[k] = em === em ? em * g.z[k] : g.mid[k];   
+      var r = g.mid[k] / g.z[k];
+      if (r > 0) em = em === em ? em + (r - em) / EMA_N : r;
+      g.ema[k] = em;
+      var t = T0 + k * STEP;
+      while (ti < g.tr.n && g.tr.t[ti] <= t + 1e-9) { cum += g.tr.s[ti] * g.tr.q[ti]; ti++; }
+      g.flow[k] = cum; g.tix[k] = ti;
+      while (di < d.n - 1 && d.t[di + 1] <= t + 1e-9) di++;
+      g.drow[k] = di;
+    }
+    g.tix[n] = ti;
+    return g;
+  }
+  function queueAt(g, j, side, price) {
+    if (side > 0 ? price > g.bid[j] + 1e-6 : price < g.ask[j] - 1e-6) return 0;
+    var r = g.drow[j];
+    if (r < 0) return Infinity;
+    var base = r * 20 + (side > 0 ? 10 : 0);
+    for (var lv = 0; lv < 5; lv++) if (Math.abs(g.d.q[base + lv * 2] - price) < 1e-6) return g.d.q[base + lv * 2 + 1];
+    return Infinity;
+  }
+  function speedRun(g, v) {
+    var n = g.n, out = [0, 0, 0, 0, 0, 0, 0], H = SPEED.after, last = H[H.length - 1];
+    var st = [null, { p: NaN, ahead: Infinity, cool: 0, pull: 0 }, { p: NaN, ahead: Infinity, cool: 0, pull: 0 }];
+    for (var j = EMA_N + 40; j < n - last - 1; j++) {
+      if (!(g.bid[j] > 0 && g.ask[j] > g.bid[j])) continue;
+      var tk = g.tick[j], pb, pa;
+      if (v.pullX != null) {
+        var dF = (g.fair[j] - g.fair[j - 10]) / tk;
+        if (dF > v.pullX) st[2].pull = j + v.pullY;   
+        if (dF < -v.pullX) st[1].pull = j + v.pullY;
+      }
+      if (v.follow) { pb = g.bid[j - 10]; pa = g.ask[j - 10]; }
+      else {
+        var f = g.fair[j - v.lag];
+        pb = Math.floor(f / tk) * tk; pa = Math.ceil(f / tk) * tk;
+        if (pa <= pb) pa = pb + tk;
+      }
+      if (pb >= g.ask[j] - 1e-6) pb = g.ask[j] - tk;
+      if (pa <= g.bid[j] + 1e-6) pa = g.bid[j] + tk;
+      for (var sIdx = 1; sIdx <= 2; sIdx++) {
+        var side = sIdx === 1 ? 1 : -1, p = sIdx === 1 ? pb : pa, s = st[sIdx];
+        if (j < s.cool || j < s.pull) { s.p = NaN; continue; }
+        if (s.p !== s.p || Math.abs(p - s.p) > 1e-6) { s.p = p; s.ahead = queueAt(g, j, side, p); continue; }
+        var filled = false;
+        for (var i = g.tix[j - 1]; i < g.tix[j] && !filled; i++) {
+          var tp = g.tr.p[i], ts = g.tr.s[i];
+          if (side > 0 ? tp < p - 1e-6 : tp > p + 1e-6) filled = true;
+          else if (Math.abs(tp - p) < 1e-6 && (ts === -side || ts === 0)) { s.ahead -= g.tr.q[i]; if (s.ahead < 0) filled = true; }
+        }
+        if (!filled && (side > 0 ? g.ask[j] <= p + 1e-6 : g.bid[j] >= p - 1e-6)) filled = true;
+        if (!filled) continue;
+        var m10 = side * (g.mid[j + H[1]] - p) / tk;
+        out[0]++; out[1] += side * (g.mid[j + H[0]] - p) / tk; out[2] += m10; out[3] += side * (g.mid[j + H[2]] - p) / tk;
+        out[4] += side * (g.mid[j + H[1]] - p) / p * 1e4; out[5] += m10 > 0 ? 1 : 0; out[6] += m10 < 0 ? 1 : 0;
+        s.cool = j + SPEED.cool; s.p = NaN;
+      }
+    }
+    return out.map(r4);
+  }
+  function pickRows(g) {
+    var n = g.n, out = [], D = PICK.delay, H = PICK.hold;
+    var sig = function (k, L) { return (g.mid[k - L] * g.z[k] / g.z[k - L] - g.mid[k]) / g.tick[k]; };
+    for (var k = 120 + EMA_N; k < n - H - D - 2; k++) {
+      if (!(g.bid[k] > 0 && g.ask[k] > g.bid[k] && g.z[k - 100] > 0)) continue;
+      var tk = g.tick[k];
+      if ((g.ask[k] - g.bid[k]) / tk > 1 + 1e-9) continue;
+      var r3 = sig(k, 30), side = r3 >= 1 ? 1 : (r3 <= -1 ? -1 : 0);
+      if (!side) continue;
+      var a = k + D;
+      if (side > 0 ? !(g.ask[a] <= g.ask[k]) : !(g.bid[a] >= g.bid[k])) continue;
+      var entry = side > 0 ? g.ask[a] : g.bid[a], qty = Math.min(PICK.qmax, side > 0 ? g.aq[a] : g.bq[a]);
+      if (!(qty > 0)) continue;
+      var res = [];
+      PICK.stops.forEach(function (stop) {
+        var x = a + H, why = 0;
+        for (var j = a + 1; j <= a + H; j++) {
+          var o = side > 0 ? g.bid[j] : g.ask[j];
+          if (side * (o - entry) >= tk - 1e-9) { x = j; why = 1; break; }
+          if (stop === 'tick' && side * (o - entry) <= -2 * tk + 1e-9) { x = j; why = 2; break; }
+        }
+        var ox = side > 0 ? g.bid[x] : g.ask[x];
+        res.push(r4(side * (ox - entry) / tk), Math.round(side * (ox - entry) * qty), why, x);
+      });
+      var my = side > 0 ? g.aq[k] : g.bq[k];
+      var f = [side * sig(k, 10), side * r3, side * sig(k, 100), side * Math.log(g.fm[k] / g.fm[k - 5]) * 1e4, side * Math.log(g.fm[k] / g.fm[k - 20]) * 1e4,
+        side * Math.log(g.um[k] / g.um[k - 10]) * 1e4, side * (g.mid[k] - g.mid[k - 10]) / tk, g.bq[k] > 0 && g.aq[k] > 0 ? side * (g.bq[k] - g.aq[k]) / (g.bq[k] + g.aq[k]) : 0,
+        my > 0 ? Math.log(my) : 0, side * (g.flow[k] - g.flow[k - 30]) / Math.max(1, (g.bq[k] + g.aq[k]) / 2),
+        tk / g.mid[k] * 1e4, side * (g.ema[k - 10] * g.z[k] - g.mid[k]) / tk, (T0 + k * STEP) / 3600];
+      out.push([k, qty].concat(f.map(r4), res));
+      k += PICK.gap;
+    }
+    return out;
+  }
+  function dayStats(ds) {
+    var list = ds.etf.filter(usable);
+    if (!list.length) return null;
+    var out = { speed: {}, pick: { codes: [], rows: [] }, names: {} };
+    list.forEach(function (e) {
+      var g = frame(ds, e), ci = out.pick.codes.length;
+      out.names[e.code] = e.name;
+      out.speed[e.code] = SPEED.variants.map(function (v) { return speedRun(g, v); });
+      out.pick.codes.push(e.code);
+      pickRows(g).forEach(function (r) { out.pick.rows.push([ci].concat(r)); });
+    });
+    return out;
+  }
+  var F0 = 3;   
+  function fit(rows) {
+    var d = NF, mu = new Float64Array(d), sd = new Float64Array(d), w = new Float64Array(d + 1), N = rows.length, i, n;
+    rows.forEach(function (r) { for (i = 0; i < d; i++) mu[i] += r[F0 + i] / N; });
+    rows.forEach(function (r) { for (i = 0; i < d; i++) sd[i] += (r[F0 + i] - mu[i]) * (r[F0 + i] - mu[i]) / N; });
+    for (i = 0; i < d; i++) sd[i] = Math.sqrt(sd[i]) || 1;
+    var X = rows.map(function (r) { var x = new Float64Array(d); for (var q = 0; q < d; q++) x[q] = (r[F0 + q] - mu[q]) / sd[q]; return x; });
+    var y = rows.map(function (r) { return r[F0 + d + 2] === 1 ? 1 : 0; });
+    for (var it = 0; it < PICK.iters; it++) {
+      var gr = new Float64Array(d + 1);
+      for (n = 0; n < N; n++) {
+        var s = w[d];
+        for (i = 0; i < d; i++) s += w[i] * X[n][i];
+        var e = 1 / (1 + Math.exp(-s)) - y[n];
+        for (i = 0; i < d; i++) gr[i] += e * X[n][i] / N;
+        gr[d] += e / N;
+      }
+      for (i = 0; i < d; i++) w[i] -= PICK.rate * (gr[i] + PICK.l2 * w[i]);
+      w[d] -= PICK.rate * gr[d];
+    }
+    var score = function (r) { var s = w[d]; for (var q = 0; q < d; q++) s += w[q] * (r[F0 + q] - mu[q]) / sd[q]; return s; };
+    return { score: score, w: Array.prototype.slice.call(w, 0, d) };
+  }
+  function trade(rows, codes, pass, si) {
+    var o = F0 + NF + si * 4, busy = {}, a = { n: 0, tp: 0, sl: 0, pnl: 0, win: 0, winN: 0, loss: 0, lossN: 0, krw: 0, qty: 0 };
+    rows.forEach(function (r) {
+      var code = codes[r[0]];
+      if (!pass(r) || (busy[code] != null && r[1] <= busy[code])) return;
+      busy[code] = r[o + 3];
+      a.n++; a.tp += r[o + 2] === 1 ? 1 : 0; a.sl += r[o + 2] === 2 ? 1 : 0; a.pnl += r[o]; a.krw += r[o + 1]; a.qty += r[2];
+      if (r[o] > 0) { a.win += r[o]; a.winN++; } else { a.loss += r[o]; a.lossN++; }
+    });
+    return a;
+  }
+  function addTo(to, a) { Object.keys(a).forEach(function (k) { to[k] = (to[k] || 0) + a[k]; }); return to; }
+  function combine(days) {
+    var use = days.filter(function (d) { return d.fast; });
+    if (!use.length) return null;
+    var names = {};
+    use.forEach(function (d) { Object.keys(d.fast.names).forEach(function (c) { names[c] = d.fast.names[c]; }); });
+    var groupOf = function (code) { return code === TIGER ? 'tiger' : 'rest'; };
+    var NV = SPEED.variants.length, blank = function () { var a = []; for (var v = 0; v < NV; v++) a.push({ s: [0, 0, 0, 0, 0, 0, 0], win: 0 }); return a; };
+    var sp = { all: blank(), rest: blank(), tiger: blank() }, spEtf = {};
+    use.forEach(function (d) {
+      var dayBp = { all: new Float64Array(NV), rest: new Float64Array(NV), tiger: new Float64Array(NV) }, seen = { all: 1 };
+      Object.keys(d.fast.speed).forEach(function (code) {
+        var gk = groupOf(code);
+        seen[gk] = 1;
+        spEtf[code] = spEtf[code] || blank();
+        d.fast.speed[code].forEach(function (c, v) {
+          ['all', gk].forEach(function (k) { for (var q = 0; q < 7; q++) sp[k][v].s[q] += c[q]; dayBp[k][v] += c[4]; });
+          for (var q = 0; q < 7; q++) spEtf[code][v].s[q] += c[q];
+          if (c[4] > 0) spEtf[code][v].win++;
+        });
+      });
+      Object.keys(seen).forEach(function (k) { for (var v = 0; v < NV; v++) if (dayBp[k][v] > 0) sp[k][v].win++; });
+    });
+    var spCells = function (arr, nd) {
+      return arr.map(function (x, v) {
+        var s = x.s, n = s[0];
+        return { key: SPEED.variants[v].key, name: SPEED.variants[v].name, perDay: n / nd, m1: n ? s[1] / n : null, m10: n ? s[2] / n : null, m60: n ? s[3] / n : null,
+          bp10: n ? s[4] / n : null, good: n ? s[5] / n : null, bad: n ? s[6] / n : null, winDays: x.win };
+      });
+    };
+    var dayCount = function (gk) { return use.filter(function (d) { return Object.keys(d.fast.speed).some(function (c) { return gk === 'all' || groupOf(c) === gk; }); }).length; };
+    var speed = { days: use.map(function (d) { return d.day; }), main: SPEED.variants[SPEED.main + 2].key, groups: {}, etfs: {} };
+    ['all', 'rest', 'tiger'].forEach(function (gk) { var nd = dayCount(gk); if (nd) speed.groups[gk] = { days: nd, cells: spCells(sp[gk], nd) }; });
+    Object.keys(spEtf).forEach(function (code) {
+      var nd = use.filter(function (d) { return d.fast.speed[code]; }).length;
+      speed.etfs[code] = { name: names[code], days: nd, cells: spCells(spEtf[code], nd) };
+    });
+    var pick = { days: use.map(function (d) { return d.day; }), qs: PICK.qs, stops: PICK.stops, main: PICK.main, minTrain: PICK.minTrain, features: PICK.features, groups: {} };
+    ['rest', 'tiger'].forEach(function (gk) {
+      var byDay = use.map(function (d) {
+        return { day: d.day, codes: d.fast.pick.codes, rows: d.fast.pick.rows.filter(function (r) { return groupOf(d.fast.pick.codes[r[0]]) === gk; }) };
+      }).filter(function (x) { return x.rows.length; });
+      var gr = { learnDays: byDay.map(function (x) { return x.day; }), tests: [], cells: [], base: null, weights: null, cand: 0 };
+      byDay.forEach(function (x) { gr.cand += x.rows.length; });
+      gr.cand = byDay.length ? gr.cand / byDay.length : 0;
+      var acc = {}, base = {};
+      for (var t = PICK.minTrain; t < byDay.length; t++) {
+        var train = [], te = byDay[t];
+        for (var p = 0; p < t; p++) train = train.concat(byDay[p].rows);
+        var model = fit(train), trs = train.map(model.score).sort(function (a, b) { return b - a; }), sc = te.rows.map(model.score);
+        var idx = new Map();
+        te.rows.forEach(function (r, i) { idx.set(r, sc[i]); });
+        var test = { day: te.day, train: t, cand: te.rows.length, cells: [] };
+        PICK.qs.forEach(function (q) {
+          var cut = trs[Math.min(trs.length - 1, Math.floor(trs.length * q))];
+          PICK.stops.forEach(function (stop, si) {
+            var a = trade(te.rows, te.codes, function (r) { return idx.get(r) >= cut; }, si), key = q + '|' + stop;
+            acc[key] = addTo(acc[key] || {}, a);
+            test.cells.push({ q: q, stop: stop, n: a.n, tp: a.tp, pnl: a.pnl, krw: a.krw, qty: a.qty });
+          });
+        });
+        var all = trade(te.rows, te.codes, function () { return true; }, 0);
+        addTo(base, all);
+        test.base = { n: all.n, pnl: all.pnl, krw: all.krw };
+        gr.tests.push(test);
+        if (t === byDay.length - 1) gr.weights = model.w;
+      }
+      var nt = gr.tests.length;
+      if (nt) {
+        var cell = function (a, q, stop) {
+          var winDays = gr.tests.filter(function (x) {
+            var c = q == null ? x.base : x.cells.filter(function (y) { return y.q === q && y.stop === stop; })[0];
+            return c.krw > 0;
+          }).length;
+          return { q: q, stop: stop, perDay: a.n / nt, tp: a.n ? a.tp / a.n : null, sl: a.n ? a.sl / a.n : null, pnl: a.n ? a.pnl / a.n : null,
+            win: a.winN ? a.win / a.winN : null, loss: a.lossN ? a.loss / a.lossN : null, qty: a.n ? a.qty / a.n : null, krwDay: a.krw / nt, winDays: winDays };
+        };
+        PICK.qs.forEach(function (q) { PICK.stops.forEach(function (stop) { gr.cells.push(cell(acc[q + '|' + stop], q, stop)); }); });
+        gr.base = cell(base, null, 'none');
+      }
+      pick.groups[gk] = gr;
+    });
+    return { names: names, speed: speed, pick: pick };
+  }
+  var api = { STEP: STEP, T0: T0, T1: T1, SPEED: SPEED, PICK: PICK, TIGER: TIGER, usable: usable, frame: frame, speedRun: speedRun, pickRows: pickRows, dayStats: dayStats, fit: fit, combine: combine };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FastLearn = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+(function (root) {
+  'use strict';
+  var S = typeof module !== 'undefined' && module.exports ? require('./sim.js') : root.HedgeSim;
+  var X = typeof module !== 'undefined' && module.exports ? require('./pair.js') : root.EtfPair;
+  var F = typeof module !== 'undefined' && module.exports ? require('./fastlearn.js') : root.FastLearn;
+  var PC = typeof module !== 'undefined' && module.exports ? require('./periodcore.js') : root.PeriodCore;
+  var VERSION = 6;
+  var CROSS = { amount: 3e9, wait: 60, main: 21600, blockTol: 0.03, blockMax: 12 };
+  var LEAD = 5, LAG = 15, NL = LEAD + LAG + 1, D = 1 + 2 * NL;
+  var HORIZONS = [1, 5, 10, 30, 60, 300], HOUR_H = 60, HOURS = 7;
+  var PRED_H = [1, 3, 5, 10], PRED_USE = 3, TRAIN = 0.6, NF = 6, EMA = 600;
+  var WAITS = [5, 30, 120], WAIT = 30, NB = 18, MOM_BP = 0.3, NS = 7;
+  var RATIOS = [100, 95, 90, 85, 80, 70, 50], CLOSES = [19800, 21600, 22200, 22500], RISK_STEPS = 60, MIN_DAYS = 10;
+  var COND = { basis: 'm', dist: 0, lagQ: 0, lagF: 3, lagU: 3, adjBp: 0, ratioF: 100, ratioU: 100, tClose: 22500, hmode: 0, wait: 10 };
+  function arr(a) { return Array.prototype.slice.call(a); }
+  function copyWith(p, over) { var q = {}, k; for (k in p) q[k] = p[k]; for (k in over) q[k] = over[k]; return q; }
+  function brief(r) {
+    return { total: r.end.total, fee: r.end.fee, spread: r.stats.spread, turnover: r.stats.turnover, n: r.stats.n };
+  }
+  function gridOf(ds, e, p) {
+    var etf = e.s, fut = ds.fut[e.fut].s, usd = ds.usd.s, rec = p.rec;
+    var t0 = Math.ceil(Math.max(S.FIX.tStart, etf.t[0], fut.t[0], usd.t[0], rec ? rec.t[0] : 0));
+    var t1 = Math.floor(Math.min(S.FIX.tEnd, etf.t[etf.n - 1], fut.t[fut.n - 1], usd.t[usd.n - 1], rec && rec.end != null ? rec.end : Infinity));
+    var n = Math.max(0, t1 - t0 + 1), g = { n: n, t0: t0, E: new Float64Array(n), F: new Float64Array(n), X: new Float64Array(n), R: new Float64Array(n) };
+    var ie = 0, jf = 0, iu = 0, ir = 0, lv = Math.log(p.level) * 1e4;
+    for (var i = 0; i < n; i++) {
+      var t = t0 + i;
+      while (ie < etf.n - 1 && etf.t[ie + 1] <= t) ie++;
+      while (jf < fut.n - 1 && fut.t[jf + 1] <= t) jf++;
+      while (iu < usd.n - 1 && usd.t[iu + 1] <= t) iu++;
+      g.E[i] = Math.log((etf.b[ie] + etf.a[ie]) / 2) * 1e4;
+      g.F[i] = Math.log((fut.b[jf] + fut.a[jf]) / 2) * 1e4;
+      g.X[i] = Math.log((usd.b[iu] + usd.a[iu]) / 2) * 1e4;
+      if (rec) { while (ir < rec.n - 1 && rec.t[ir + 1] <= t) ir++; g.R[i] = Math.log(rec.v[ir]) * 1e4; } else g.R[i] = g.F[i] + g.X[i] + lv;
+    }
+    return g;
+  }
+  function lagStats(g) {
+    var xtx = new Float64Array(D * D), xty = new Float64Array(D), row = new Float64Array(D), yy = 0, n = 0, i, j, a, b;
+    row[0] = 1;
+    for (i = LAG; i < g.n - 1 - LEAD; i++) {
+      for (j = 0; j < NL; j++) { var k = i - (j - LEAD); row[1 + j] = g.F[k + 1] - g.F[k]; row[1 + NL + j] = g.X[k + 1] - g.X[k]; }
+      var y = g.E[i + 1] - g.E[i];
+      for (a = 0; a < D; a++) {
+        var ra = row[a];
+        if (ra === 0) continue;
+        xty[a] += ra * y;
+        for (b = a; b < D; b++) xtx[a * D + b] += ra * row[b];
+      }
+      yy += y * y; n++;
+    }
+    var up = [];
+    for (a = 0; a < D; a++) for (b = a; b < D; b++) up.push(xtx[a * D + b]);
+    return { up: up, xty: arr(xty), yy: yy, n: n };
+  }
+  function addLag(to, s) {
+    if (!to) return { up: s.up.slice(), xty: s.xty.slice(), yy: s.yy, n: s.n };
+    for (var i = 0; i < s.up.length; i++) to.up[i] += s.up[i];
+    for (i = 0; i < s.xty.length; i++) to.xty[i] += s.xty[i];
+    to.yy += s.yy; to.n += s.n;
+    return to;
+  }
+  function solveSym(up, b, dim) {
+    var A = [], x = b.slice(), i, j, k, idx = 0, tr = 0;
+    for (i = 0; i < dim; i++) A.push(new Float64Array(dim));
+    for (i = 0; i < dim; i++) for (j = i; j < dim; j++) { A[i][j] = A[j][i] = up[idx++]; }
+    for (i = 0; i < dim; i++) tr += A[i][i];
+    for (i = 0; i < dim; i++) A[i][i] += 1e-9 * tr / dim + 1e-12;
+    for (i = 0; i < dim; i++) {
+      var piv = i;
+      for (k = i + 1; k < dim; k++) if (Math.abs(A[k][i]) > Math.abs(A[piv][i])) piv = k;
+      var tmp = A[i]; A[i] = A[piv]; A[piv] = tmp;
+      var tx = x[i]; x[i] = x[piv]; x[piv] = tx;
+      for (k = i + 1; k < dim; k++) {
+        var f = A[k][i] / A[i][i];
+        if (f === 0) continue;
+        for (j = i; j < dim; j++) A[k][j] -= f * A[i][j];
+        x[k] -= f * x[i];
+      }
+    }
+    for (i = dim - 1; i >= 0; i--) {
+      for (j = i + 1; j < dim; j++) x[i] -= A[i][j] * x[j];
+      x[i] /= A[i][i];
+    }
+    return x;
+  }
+  function lagResult(s) {
+    if (!s || s.n < 5 * D) return null;
+    var beta = solveSym(s.up, s.xty, D), fit = 0, i, j, idx = 0, quad = 0;
+    var full = [];
+    for (i = 0; i < D; i++) full.push(new Float64Array(D));
+    for (i = 0; i < D; i++) for (j = i; j < D; j++) { full[i][j] = full[j][i] = s.up[idx++]; }
+    for (i = 0; i < D; i++) { fit += beta[i] * s.xty[i]; for (j = 0; j < D; j++) quad += beta[i] * full[i][j] * beta[j]; }
+    var mean = s.xty[0] / s.n, sst = s.yy - s.n * mean * mean, sse = s.yy - 2 * fit + quad;
+    var out = { n: s.n, r2: sst > 0 ? 1 - sse / sst : 0, bF: beta.slice(1, 1 + NL), bX: beta.slice(1 + NL, 1 + 2 * NL) };
+    out.fut = lagSummary(out.bF); out.fx = lagSummary(out.bX);
+    return out;
+  }
+  function lagSummary(b) {
+    var after = 0, before = 0, cum = [], run = 0, k, mean = 0;
+    for (k = 0; k < LEAD; k++) before += b[k];
+    for (k = LEAD; k < NL; k++) after += b[k];
+    for (k = LEAD; k < NL; k++) { run += b[k]; cum.push(run); mean += (k - LEAD) * b[k]; }
+    var ok = after > 0.05, t50 = null, t90 = null;
+    for (k = 0; ok && k < cum.length; k++) {
+      if (t50 == null && cum[k] >= 0.5 * after) t50 = k;
+      if (t90 == null && cum[k] >= 0.9 * after) t90 = k;
+    }
+    return { total: after, cum: cum, t50: t50, t90: t90, meanLag: ok ? mean / after : null, etfLead: Math.abs(after + before) > 0.05 ? before / (after + before) : null };
+  }
+  function moments(g, H, hourly) {
+    var out = [], i, k;
+    for (k = 0; k < (hourly ? HOURS : 1); k++) out.push([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    for (i = 0; i + H < g.n; i += H) {
+      var x1 = g.F[i + H] - g.F[i], x2 = g.X[i + H] - g.X[i], y = g.E[i + H] - g.E[i];
+      var m = out[hourly ? Math.max(0, Math.min(HOURS - 1, Math.floor((g.t0 + i) / 3600))) : 0];
+      m[0]++; m[1] += x1; m[2] += x2; m[3] += y; m[4] += x1 * x1; m[5] += x2 * x2; m[6] += x1 * x2; m[7] += x1 * y; m[8] += x2 * y; m[9] += y * y;
+    }
+    return hourly ? out : out[0];
+  }
+  function addVec(to, s) {
+    if (!to) return s.slice();
+    for (var i = 0; i < s.length; i++) to[i] += s[i];
+    return to;
+  }
+  function fit2(m) {
+    var n = m[0];
+    if (n < 20) return null;
+    var c11 = m[4] - m[1] * m[1] / n, c22 = m[5] - m[2] * m[2] / n, c12 = m[6] - m[1] * m[2] / n;
+    var c1y = m[7] - m[1] * m[3] / n, c2y = m[8] - m[2] * m[3] / n, cyy = m[9] - m[3] * m[3] / n, det = c11 * c22 - c12 * c12;
+    if (!(cyy > 0) || !(c11 > 0)) return null;
+    var bF, bX;
+    if (c22 > 0 && det > 1e-9 * c11 * c22) { bF = (c1y * c22 - c2y * c12) / det; bX = (c2y * c11 - c1y * c12) / det; }
+    else { bF = c1y / c11; bX = 0; }   
+    var sF = bF * c1y / cyy, sX = bX * c2y / cyy;
+    return { n: n, bF: bF, bX: bX, r2: sF + sX, sF: sF, sX: sX };
+  }
+  function predStats(g) {
+    var n = g.n, cut = Math.floor(TRAIN * n), gap = new Float64Array(n), ema = n ? g.R[0] - g.E[0] : 0, i, a, b;
+    for (i = 0; i < n; i++) { var d = g.R[i] - g.E[i]; gap[i] = d - ema; ema += (d - ema) / EMA; }
+    var feat = function (i2, f) { f[0] = 1; f[1] = gap[i2]; f[2] = g.R[i2] - g.R[i2 - 1]; f[3] = g.R[i2] - g.R[i2 - 3]; f[4] = g.R[i2] - g.R[i2 - 10]; f[5] = g.E[i2] - g.E[i2 - 3]; };
+    var f = new Float64Array(NF), out = { cut: cut, by: {}, pred: null };
+    PRED_H.forEach(function (hh) {
+      var up = new Float64Array(NF * (NF + 1) / 2), xty = new Float64Array(NF), idx;
+      for (i = 10; i < cut - 10; i++) {
+        feat(i, f);
+        var y = g.E[i + hh] - g.E[i];
+        idx = 0;
+        for (a = 0; a < NF; a++) { xty[a] += f[a] * y; for (b = a; b < NF; b++) up[idx++] += f[a] * f[b]; }
+      }
+      var st = { coef: null, n: 0, nz: 0, hit: 0, sse: 0, sst: 0 };
+      if (cut - 20 > 20 * NF) {
+        var beta = solveSym(arr(up), arr(xty), NF), keep = hh === PRED_USE ? new Float64Array(n) : null;
+        for (i = cut + 10; i < n - 10; i++) {
+          feat(i, f);
+          var pr = 0, yv = g.E[i + hh] - g.E[i];
+          for (a = 0; a < NF; a++) pr += beta[a] * f[a];
+          if (keep) keep[i] = pr;
+          st.n++; st.sse += (yv - pr) * (yv - pr); st.sst += yv * yv;
+          if (yv !== 0) { st.nz++; if (pr * yv > 0) st.hit++; }
+        }
+        st.coef = beta;
+        if (keep) out.pred = keep;
+      }
+      out.by[hh] = st;
+    });
+    return out;
+  }
+  function quoteTest(ds, e, cur, g, pr) {
+    if (!pr.pred) return null;
+    var from = pr.cut + 10, m = g.n - 10 - from, fut = ds.fut[e.fut].s, usd = ds.usd.s;
+    if (m < 600) return null;
+    var t = new Float64Array(m), v0 = new Float64Array(m), v1 = new Float64Array(m);
+    for (var i = 0; i < m; i++) { t[i] = g.t0 + from + i; v0[i] = Math.exp(g.R[from + i] / 1e4); v1[i] = Math.exp((g.R[from + i] + pr.pred[from + i]) / 1e4); }
+    var run = function (v) { return brief(S.simulate(e.s, fut, usd, copyWith(cur.p, { rec: { n: m, t: t, v: v, end: t[m - 1] }, level: 1, tStart: t[0] }))); };
+    return { base: run(v0), pred: run(v1) };
+  }
+  function unhedgedStats(ds, e, cur, cutT) {
+    var etf = e.s, fut = ds.fut[e.fut].s, usd = ds.usd.s, p = cur.p, r = S.simulate(etf, fut, usd, p), maxW = WAITS[WAITS.length - 1];
+    var b = new Float64Array(2 * NB * NS), w = WAITS.map(function () { return [0, 0, 0]; }), sq = [0, 0, 0], n = 0;
+    r.fills.forEach(function (f) {
+      var k = S.idxAt(etf.t, f.t), s = f.s, m, hit = -1, hitPx = 0;
+      if (k + 1 >= etf.n || f.t + maxW > r.end.tEnd) return;
+      var xA = s > 0 ? etf.b[k + 1] : etf.a[k + 1], A = s * (xA - f.p) / f.p * 1e4;
+      for (m = k + 1; m < etf.n && etf.t[m] <= f.t + maxW; m++) {
+        if (etf.l[m] === etf.l[m - 1]) continue;
+        var q = S.quotesAt(p, fut, usd, etf.t[m]);
+        if (s > 0 ? etf.l[m] >= q.ask1 : etf.l[m] <= q.bid1) { hit = m; hitPx = s > 0 ? q.ask1 : q.bid1; break; }
+      }
+      var waitPnl = function (W) {
+        if (hit >= 0 && etf.t[hit] <= f.t + W) return s * (hitPx - f.p) / f.p * 1e4;
+        var z = S.idxAt(etf.t, f.t + W);
+        return s * ((s > 0 ? etf.b[z] : etf.a[z]) - f.p) / f.p * 1e4;
+      };
+      WAITS.forEach(function (W, i) { w[i][0] += waitPnl(W); w[i][1] += hit >= 0 && etf.t[hit] <= f.t + W ? 1 : 0; w[i][2]++; });
+      var B = waitPnl(WAIT), T = f.t + WAIT, jf = S.idxAt(fut.t, f.t + p.lagF), ju = S.idxAt(usd.t, f.t + p.lagU);
+      var Gx = s > 0 ? fut.b[jf] : fut.a[jf], Xx = s > 0 ? usd.b[ju] : usd.a[ju], Gm = S.midAt(fut, T), Xm = S.midAt(usd, T);
+      var C = (s * (S.rnavAt(p, fut, usd, T) - f.p) - s * (Gm - Gx) * p.mult * Xm / p.qty - s * (Xm - Xx) * 10000 / p.fxLots - p.feeUsd * Xm / p.qty) / f.p * 1e4;
+      var sp = Math.round((etf.a[k] - etf.b[k]) / S.tickOf(f.r)), mom = s * Math.log(S.rnavAt(p, fut, usd, f.t) / S.rnavAt(p, fut, usd, f.t - 3)) * 1e4;
+      var cell = (sp <= 1 ? 0 : (sp === 2 ? 1 : 2)) * 6 + (mom < -MOM_BP ? 0 : (mom > MOM_BP ? 2 : 1)) * 2 + (f.lv > 1 ? 1 : 0);
+      var o = ((f.t < cutT ? 0 : 1) * NB + cell) * NS;
+      b[o]++; b[o + 1] += A; b[o + 2] += B; b[o + 3] += C; b[o + 4] += A >= 0 ? 1 : 0; b[o + 5] += B >= 0 ? 1 : 0; b[o + 6] += C >= 0 ? 1 : 0;
+      sq[0] += A * A; sq[1] += B * B; sq[2] += C * C; n++;
+    });
+    return { n: n, b: arr(b), w: w, sq: sq };
+  }
+  function hedgeStats(ds, curs) {
+    var out = [];
+    RATIOS.forEach(function (ratio) {
+      CLOSES.forEach(function (close) {
+        var c = { ratio: ratio, close: close, total: 0, fee: 0, spread: 0, turnover: 0, risk: 0, mdd: 0 }, path = null;
+        curs.forEach(function (x) {
+          var r = S.simulate(x.e.s, ds.fut[x.e.fut].s, ds.usd.s, copyWith(x.cur.p, { ratioF: ratio / 100, ratioU: ratio / 100, tClose: close }));
+          c.total += r.end.total; c.fee += r.end.fee; c.spread += r.stats.spread; c.turnover += r.stats.turnover;
+          if (!path) path = r.total.slice(); else { path.length = Math.min(path.length, r.total.length); for (var i = 0; i < path.length; i++) path[i] += r.total[i]; }
+        });
+        if (path && path.length > 2 * RISK_STEPS) {
+          var inc = [], peak = -Infinity, i, mean = 0, v = 0;
+          for (i = RISK_STEPS; i < path.length; i += RISK_STEPS) inc.push(path[i] - path[i - RISK_STEPS]);
+          inc.forEach(function (d) { mean += d / inc.length; });
+          inc.forEach(function (d) { v += (d - mean) * (d - mean) / (inc.length - 1); });
+          c.risk = Math.sqrt(v * inc.length);
+          for (i = 0; i < path.length; i++) { if (path[i] > peak) peak = path[i]; if (peak - path[i] > c.mdd) c.mdd = peak - path[i]; }
+        }
+        out.push(c);
+      });
+    });
+    return out;
+  }
+  function crossStats(ds) {
+    var cache = {}, fillsOf = {}, list = ds.etf.filter(function (e) { return !e.needRec; }), pairs = [], impact = {}, px = {}, r0 = function (v) { return Math.round(v); };
+    list.forEach(function (A) {
+      var mates = X.partners(ds, A);
+      if (!mates.length) return;
+      mates.forEach(function (B) {
+        var cells = [], main = null;
+        X.TIMES.forEach(function (t) {
+          [0, 1].forEach(function (m) {
+            var r = X.simulate(ds, A, B, { basis: COND.basis, dist: COND.dist, lagQ: COND.lagQ, amount: CROSS.amount, tHedge: t, mode: m, wait: CROSS.wait }, cache, fillsOf), o = r.orders[0];
+            cells.push([r0(r.total), r0(r.parts.edge), r0(r.parts.pre), r0(r.parts.cost), r0(r.parts.post), r0(r.hedgeAmt), r0(r.slipKrw), o ? o.how : -1]);
+            if (t === CROSS.main && m === 0) main = r;
+          });
+        });
+        pairs.push({ a: A.code, b: B.code, nav: main.usedNav, depth: !!B.depth, turnover: r0(main.turnover), n: main.n, net: main.netA, pos: main.posB, cells: cells });
+      });
+      var s = A.s, i0 = S.idxAt(s.t, S.FIX.tStart), i1 = S.idxAt(s.t, S.FIX.tEnd), nav = X.navAt(A, S.FIX.tEnd);
+      px[A.code] = [(s.b[i0] + s.a[i0]) / 2, (s.b[i1] + s.a[i1]) / 2, nav];
+      if (A.depth) {
+        impact[A.code] = X.TIMES.map(function (t) {
+          return X.impact(A, t).map(function (x) {
+            var one = function (v) { return v ? [Math.round(v.ticks * 1000) / 1000, v.levels, v.beyond ? 1 : 0] : [null, null, 0]; };
+            return one(x.buy).concat(one(x.sell));
+          });
+        });
+      }
+    });
+    return { amount: CROSS.amount, wait: CROSS.wait, pairs: pairs, impact: impact, px: px };
+  }
+  function cuBlock(va, vb) {
+    if (!(va > 0) || !(vb > 0)) return null;
+    for (var m = 1; m <= CROSS.blockMax; m++) {
+      var n = Math.round(m * va / vb);
+      if (n >= 1 && n <= CROSS.blockMax && Math.abs(m * va - n * vb) / (m * va) <= CROSS.blockTol) return { m: m, n: n, gap: (n * vb - m * va) / (m * va) };
+    }
+    return null;
+  }
+  function crossResult(days) {
+    var use = days.filter(function (d) { return d.cross && d.cross.pairs.length; });
+    if (!use.length) return null;
+    var keys = [], acc = {}, nCell = X.TIMES.length * 2, imp = {};
+    use.forEach(function (d) {
+      d.cross.pairs.forEach(function (p) {
+        var key = p.a + '|' + p.b, a = acc[key];
+        if (!a) { a = acc[key] = { a: p.a, b: p.b, n: 0, depthDays: 0, navDays: 0, sum: [], worst: [], lim: [], limN: [], rows: [] }; keys.push(key); for (var i = 0; i < nCell; i++) { a.sum.push([0, 0, 0, 0, 0, 0, 0]); a.worst.push(Infinity); a.lim.push(0); a.limN.push(0); } }
+        a.n++; a.depthDays += p.depth ? 1 : 0; a.navDays += p.nav ? 1 : 0;
+        p.cells.forEach(function (c, i) {
+          for (var k = 0; k < 7; k++) a.sum[i][k] += c[k];
+          if (c[0] < a.worst[i]) a.worst[i] = c[0];
+          if (c[7] >= 1) { a.limN[i]++; if (c[7] === 1) a.lim[i]++; }
+        });
+        var mainIdx = X.TIMES.indexOf(CROSS.main) * 2, pa = d.cross.px[p.a], pb = d.cross.px[p.b];
+        a.rows.push({ day: d.day, turnover: p.turnover, c: p.cells[mainIdx], net: p.net, pos: p.pos, pa: pa, pb: pb });
+      });
+      Object.keys(d.cross.impact).forEach(function (code) {
+        var t = imp[code] || (imp[code] = { days: 0, sum: null });
+        t.days++;
+        if (!t.sum) t.sum = d.cross.impact[code].map(function (row) { return row.map(function () { return [0, 0, 0, 0, 0, 0, 0, 0]; }); });   
+        d.cross.impact[code].forEach(function (row, ti) {
+          row.forEach(function (c, si) {
+            var s = t.sum[ti][si];
+            if (c[0] != null) { s[0] += c[0]; s[1] += c[1]; s[2] += c[2]; s[3]++; }
+            if (c[3] != null) { s[4] += c[3]; s[5] += c[4]; s[6] += c[5]; s[7]++; }
+          });
+        });
+      });
+    });
+    var pairs = {};
+    keys.forEach(function (key) {
+      var a = acc[key], cuA = X.CU[a.a] || 0, cuB = X.CU[a.b] || 0, lastRow = a.rows[a.rows.length - 1];
+      var block = cuA && cuB ? cuBlock(cuA * (lastRow.pa[2] || lastRow.pa[1]), cuB * (lastRow.pb[2] || lastRow.pb[1])) : null;
+      var devA = 0, devB = 0, cum = 0, prev = null, turnover = 0;
+      var daily = a.rows.map(function (r) {
+        var carry = prev ? devA * (r.pa[0] - prev.pa[1]) + devB * (r.pb[0] - prev.pb[1]) : 0, ev = [];
+        devA += r.net; devB += r.pos; cum += r.c[0] + carry; turnover += r.turnover; prev = r;
+        if (block) {
+          while (devA <= -block.m * cuA) { devA += block.m * cuA; devB -= block.n * cuB; ev.push({ a: '설정', m: block.m, b: '환매', n: block.n }); }
+          while (devA >= block.m * cuA) { devA -= block.m * cuA; devB += block.n * cuB; ev.push({ a: '환매', m: block.m, b: '설정', n: block.n }); }
+        }
+        return { day: r.day, turnover: r.turnover, total: r.c[0], edge: r.c[1], pre: r.c[2], cost: r.c[3], post: r.c[4], carry: carry, cum: cum, devA: devA, devB: devB, ev: ev };
+      });
+      var cells = [];
+      X.TIMES.forEach(function (t, ti) {
+        [0, 1].forEach(function (m) {
+          var i = ti * 2 + m, s = a.sum[i];
+          cells.push({ t: t, m: m, total: s[0] / a.n, edge: s[1] / a.n, pre: s[2] / a.n, cost: s[3] / a.n, post: s[4] / a.n, amt: s[5] / a.n, slip: s[6] / a.n, worst: a.worst[i],
+            fill: a.limN[i] ? a.lim[i] / a.limN[i] : null });
+        });
+      });
+      pairs[key] = { a: a.a, b: a.b, days: a.n, depthDays: a.depthDays, navDays: a.navDays, turnover: turnover / a.n, cells: cells, daily: daily, cuA: cuA, cuB: cuB, block: block };
+    });
+    var impact = {};
+    Object.keys(imp).forEach(function (code) {
+      impact[code] = { days: imp[code].days, cells: imp[code].sum.map(function (row) {
+        return row.map(function (s) { return { buy: s[3] ? s[0] / s[3] : null, buyLv: s[3] ? s[1] / s[3] : null, buyOut: s[3] ? s[2] / s[3] : null, sell: s[7] ? s[4] / s[7] : null, sellLv: s[7] ? s[5] / s[7] : null, sellOut: s[7] ? s[6] / s[7] : null }; });
+      }) };
+    });
+    return { days: use.map(function (d) { return d.day; }), amount: CROSS.amount, wait: CROSS.wait, main: CROSS.main, times: X.TIMES, sizes: X.SIZES, order: keys, pairs: pairs, impact: impact };
+  }
+  function dayStats(ds, onStep) {
+    var out = { v: VERSION, day: ds.day, etfs: [], hedge: null, skip: [] }, curs = [];
+    ds.etf.forEach(function (e) {
+      if (e.needRec) { out.skip.push(e.name); return; }
+      if (onStep) onStep(e.name);
+      var cur = S.paramsOf(ds, e, COND, null), g = gridOf(ds, e, cur.p), pr = predStats(g), hz = {}, pred = {};
+      HORIZONS.forEach(function (H) { hz[H] = moments(g, H, false); });
+      PRED_H.forEach(function (h) { var s = pr.by[h]; pred[h] = { coef: s.coef, n: s.n, nz: s.nz, hit: s.hit, sse: s.sse, sst: s.sst }; });
+      out.etfs.push({ code: e.code, name: e.name, fut: e.fut, rec: cur.rec, sec: g.n, lag: lagStats(g), hz: hz, hours: moments(g, HOUR_H, true),
+        pred: pred, quote: quoteTest(ds, e, cur, g, pr), un: unhedgedStats(ds, e, cur, g.t0 + pr.cut) });
+      curs.push({ e: e, cur: cur });
+    });
+    if (onStep) onStep('헷지비율 · 잔량 시각');
+    out.hedge = hedgeStats(ds, curs);
+    if (onStep) onStep('ETF 교차 헷지');
+    out.cross = crossStats(ds);
+    if (onStep) onStep('호가 속도 · 신호 골라 사기');
+    out.fast = F ? F.dayStats(ds) : null;
+    if (onStep) onStep('기간 누적');
+    out.period = PC ? PC.dayOf(ds) : null;
+    return out;
+  }
+  function agreed(compute, what, onRedo) {
+    var a = compute(), b = compute(), ja = JSON.stringify(a), jb = JSON.stringify(b);
+    if (ja === jb) return a;
+    if (onRedo) onRedo();
+    var c = compute(), jc = JSON.stringify(c);
+    if (jc === ja) return a;
+    if (jc === jb) return b;
+    throw new Error((what || '계산') + ' — 계산할 때마다 값이 다릅니다. 쓰지 않습니다');
+  }
+  function unResult(parts) {
+    var tot = [0, 0, 0, 0, 0, 0, 0], cells = [], names = ['A', 'B', 'C'], i, k;
+    for (i = 0; i < NB; i++) {
+      var c = [0, 0, 0, 0, 0, 0, 0];
+      for (k = 0; k < NS; k++) { c[k] = parts[0][i * NS + k] + parts[1][i * NS + k]; tot[k] += c[k]; }
+      if (c[0] > 0) {
+        var mA = c[1] / c[0], mB = c[2] / c[0], mC = c[3] / c[0];
+        cells.push({ sp: Math.floor(i / 6), mom: Math.floor(i / 2) % 3, lv: i % 2, n: c[0], A: mA, B: mB, C: mC, best: names[mA >= mB && mA >= mC ? 0 : (mB >= mC ? 1 : 2)] });
+      }
+    }
+    if (!tot[0]) return null;
+    var pol = [0, 0, 0, 0], nTest = 0;
+    for (i = 0; i < NB; i++) {
+      var tr = parts[0].slice(i * NS, i * NS + NS), te = parts[1].slice(i * NS, i * NS + NS), pick = 3;   
+      if (tr[0] >= 30) pick = tr[1] >= tr[2] && tr[1] >= tr[3] ? 1 : (tr[2] >= tr[3] ? 2 : 3);
+      pol[0] += te[pick]; pol[1] += te[1]; pol[2] += te[2]; pol[3] += te[3]; nTest += te[0];
+    }
+    return { n: tot[0], mean: { A: tot[1] / tot[0], B: tot[2] / tot[0], C: tot[3] / tot[0] }, pos: { A: tot[4] / tot[0], B: tot[5] / tot[0], C: tot[6] / tot[0] },
+      cells: cells, test: nTest ? { n: nTest, rule: pol[0] / nTest, A: pol[1] / nTest, B: pol[2] / nTest, C: pol[3] / nTest } : null };
+  }
+  function combine(days) {
+    var etfs = [], seen = {}, acc = {}, ALL = 'ALL', split = days.length >= 3 ? Math.ceil(days.length * 0.7) : -1;
+    var slot = function (code) {
+      return acc[code] || (acc[code] = { lag: null, hz: {}, hours: [], pred: {}, quote: null, un: [new Float64Array(NB * NS), new Float64Array(NB * NS)],
+        w: WAITS.map(function () { return [0, 0, 0]; }), sq: [0, 0, 0], unN: 0, sec: 0, days: 0, rec: 0 });
+    };
+    days.forEach(function (d, di) {
+      d.etfs.forEach(function (e) {
+        if (!seen[e.code]) { seen[e.code] = 1; etfs.push({ code: e.code, name: e.name, fut: e.fut }); }
+        [e.code, ALL].forEach(function (code) {
+          var a = slot(code), k, i;
+          a.lag = addLag(a.lag, e.lag); a.sec += e.sec; a.days++; a.rec += e.rec ? 1 : 0;
+          HORIZONS.forEach(function (H) { a.hz[H] = addVec(a.hz[H], e.hz[H]); });
+          for (k = 0; k < HOURS; k++) a.hours[k] = addVec(a.hours[k], e.hours[k]);
+          PRED_H.forEach(function (h) {
+            var s = e.pred[h], t = a.pred[h] || (a.pred[h] = { n: 0, nz: 0, hit: 0, sse: 0, sst: 0 });
+            t.n += s.n; t.nz += s.nz; t.hit += s.hit; t.sse += s.sse; t.sst += s.sst;
+          });
+          if (e.quote) {
+            a.quote = a.quote || { base: 0, pred: 0, turnover: 0, n: 0 };
+            a.quote.base += e.quote.base.total; a.quote.pred += e.quote.pred.total; a.quote.turnover += e.quote.base.turnover; a.quote.n += e.quote.base.n;
+          }
+          for (i = 0; i < NB * NS; i++) {
+            if (split < 0) { a.un[0][i] += e.un.b[i]; a.un[1][i] += e.un.b[NB * NS + i]; }
+            else a.un[di < split ? 0 : 1][i] += e.un.b[i] + e.un.b[NB * NS + i];
+          }
+          e.un.w.forEach(function (v, i2) { a.w[i2][0] += v[0]; a.w[i2][1] += v[1]; a.w[i2][2] += v[2]; });
+          for (i = 0; i < 3; i++) a.sq[i] += e.un.sq[i];
+          a.unN += e.un.n;
+        });
+      });
+    });
+    var lead = {}, impact = {}, unhedged = {};
+    Object.keys(acc).forEach(function (code) {
+      var a = acc[code], lr = lagResult(a.lag), un = unResult(a.un);
+      lead[code] = { n: a.sec, days: code === ALL ? days.length : a.days, rec: a.rec, lag: lr,
+        pred: PRED_H.map(function (h) { var s = a.pred[h]; return { h: h, n: s.n, nz: s.nz, hit: s.nz ? s.hit / s.nz : null, r2: s.sst > 0 ? 1 - s.sse / s.sst : null }; }),
+        quote: a.quote };
+      impact[code] = { hz: HORIZONS.map(function (H) { var f = fit2(a.hz[H]); return f ? { H: H, n: f.n, bF: f.bF, bX: f.bX, r2: f.r2, sF: f.sF, sX: f.sX } : { H: H, n: a.hz[H][0] }; }),
+        hours: a.hours.map(function (m, k) { var f = fit2(m); return f ? { hour: 9 + k, n: f.n, bF: f.bF, bX: f.bX, r2: f.r2 } : { hour: 9 + k, n: m[0] }; }) };
+      if (un) {
+        un.sd = { A: sd(a.sq[0], un.mean.A, a.unN), B: sd(a.sq[1], un.mean.B, a.unN), C: sd(a.sq[2], un.mean.C, a.unN) };
+        un.waits = WAITS.map(function (W, i) { return { W: W, mean: a.w[i][2] ? a.w[i][0] / a.w[i][2] : null, fill: a.w[i][2] ? a.w[i][1] / a.w[i][2] : null }; });
+        un.split = split < 0 ? 'time' : 'day';
+      }
+      unhedged[code] = un;
+    });
+    var hedge = null;
+    if (days.length) {
+      var daily = days.length >= 3, rows = days[0].hedge.map(function (c, i) {
+        var tot = days.map(function (d) { return d.hedge[i].total; }), mean = avg(tot), k;
+        var o = { ratio: c.ratio, close: c.close, mean: mean, worst: Math.min.apply(null, tot), fee: 0, spread: 0, turnover: 0, intraday: 0, mdd: 0 };
+        days.forEach(function (d) { var h = d.hedge[i]; o.fee += h.fee / days.length; o.spread += h.spread / days.length; o.turnover += h.turnover / days.length; o.intraday += h.risk / days.length; o.mdd = Math.max(o.mdd, h.mdd); });
+        if (daily) { var v = 0; for (k = 0; k < tot.length; k++) v += (tot[k] - mean) * (tot[k] - mean) / (tot.length - 1); o.risk = Math.sqrt(v); } else o.risk = o.intraday;
+        o.score = o.mean - o.risk;
+        return o;
+      });
+      var base = rows.filter(function (r) { return r.ratio === 100 && r.close === 22500; })[0], best = rows[0];
+      rows.forEach(function (r) {
+        r.saving = (base.fee - base.spread) - (r.fee - r.spread);   
+        r.direction = (r.mean - base.mean) - r.saving;              
+        if (r.score > best.score) best = r;
+      });
+      hedge = { days: days.length, riskKind: daily ? 'daily' : 'intraday', rows: rows, minDays: MIN_DAYS,
+        best: days.length >= MIN_DAYS ? { ratio: best.ratio, close: best.close } : null, base: { ratio: 100, close: 22500 } };
+    }
+    return { v: VERSION, days: days.map(function (d) { return d.day; }), etfs: etfs, cond: COND, lags: lagAxis(), waitMain: WAIT,
+      lead: lead, impact: impact, unhedged: unhedged, hedge: hedge, cross: crossResult(days), fast: F ? F.combine(days) : null };
+  }
+  function avg(a) { var s = 0; a.forEach(function (v) { s += v; }); return a.length ? s / a.length : 0; }
+  function sd(ss, mean, n) { return n > 1 ? Math.sqrt(Math.max(0, ss / n - mean * mean)) : null; }
+  function lagAxis() { var a = []; for (var j = 0; j < NL; j++) a.push(j - LEAD); return a; }
+  var api = { VERSION: VERSION, COND: COND, LEAD: LEAD, LAG: LAG, gridOf: gridOf, lagStats: lagStats, lagResult: lagResult, moments: moments, fit2: fit2,
+    predStats: predStats, unhedgedStats: unhedgedStats, hedgeStats: hedgeStats, crossStats: crossStats, crossResult: crossResult, cuBlock: cuBlock, CROSS: CROSS,
+    dayStats: dayStats, agreed: agreed, combine: combine, solveSym: solveSym };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LearnCore = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+(function (root) {
+  'use strict';
+  var PC = root.PeriodCore, LC = root.LearnCore, L = root.TickZip, G = root.TickGit, TV = root.TiltView;
+  var PATH = 'learn/period.json', DATE = /^\d{4}-\d{2}-\d{2}$/, TIGER = '133690';
+  var TOPICS = [
+    { key: 'sim', name: '즉시 헷지 손익' }, { key: 'cross', name: 'ETF 교차 헷지 손익(날마다 0 에서)' },
+    { key: 'lead', name: '미래예측', learn: true }, { key: 'un', name: '미헷지', learn: true }, { key: 'imp', name: '영향도', learn: true },
+    { key: 'hedge', name: '헷지 비율', learn: true }, { key: 'xl', name: 'ETF 교차 헷지(잔고 이월 · 설정/환매)', learn: true },
+    { key: 'speed', name: '호가 속도', learn: true }, { key: 'pick', name: '신호 골라 사기', learn: true }, { key: 'tilt', name: 'TIME 덜/더 헷지', learn: true }];
+  var RATIOS = [100, 95, 90, 85, 80, 70, 50];
   var ui = null, env = null, base = null, mine = { sim: null, cross: null }, seq = 0, running = false, loadSeq = 0;
+  var want = { day: null, from: null, to: null };
+  var learn = { pass: null, res: null, days: {}, tilt: null, cache: {} }, learnSeq = 0;
   function $(id) { return ui.$(id); }
   function opt(sel, text, value, picked) { var o = ui.el('option', null, text); o.value = value; o.selected = !!picked; sel.appendChild(o); }
   function status(text, err) { var s = $('pdStatus'); s.textContent = text; s.classList.toggle('err', !!err); }
-  function kind() { return $('pdKind').value; }
+  function topic() { return TOPICS.filter(function (t) { return t.key === $('pdTopic').value; })[0] || TOPICS[0]; }
+  function daily() { return $('pdMode').value === 'day'; }
+  function pct(v, d) { return v == null ? '–' : (v * 100).toFixed(d == null ? 0 : d) + '%'; }
+  function sec(v) { return v == null ? '–' : v.toFixed(1) + '초'; }
+  function tick(v) { return v == null ? '–' : (v > 0 ? '+' : (v < 0 ? '−' : '')) + Math.abs(v).toFixed(2) + '틱'; }
+  function per100m(v) { return v == null ? '–' : (v < 0 ? '−' : '+') + ui.cnt(Math.abs(Math.round(v * 100) * 100)) + '원'; }   
   function per(v, turnover) { return turnover ? (v < 0 ? '−' : '+') + ui.cnt(Math.abs(v / turnover * 1e8)) + '원' : '–'; }
   function qty(n) { return (n < 0 ? '−' : '') + ui.cnt(Math.abs(n)) + '주'; }
-  function doc() { return mine[kind()] || (base ? { kind: kind(), cond: base.cond[kind()], days: base.days, made: base.made, first: true } : null); }
+  function won(v) { return v == null ? '–' : ui.krw(v, true); }
+  function sum(list, f) { return list.reduce(function (s, x) { return s + f(x); }, 0); }
+  function avg(list, f) { var xs = list.map(f).filter(function (v) { return v != null; }); return xs.length ? sum(xs, function (v) { return v; }) / xs.length : null; }
   function mount(u, e) {
     ui = u; env = e;
-    [['sim', '즉시 헷지(시뮬레이터)'], ['cross', 'ETF 교차 헷지']].forEach(function (k, i) { opt($('pdKind'), k[1], k[0], i === 0); });
-    $('pdKind').addEventListener('change', function () { fillPick(); draw(); });
-    $('pdEtf').addEventListener('change', function () { if (kind() === 'cross') fillB(); draw(); });
+    TOPICS.forEach(function (t, i) { opt($('pdTopic'), t.name, t.key, i === 0); });
+    [['day', '일별 — 날짜 하나'], ['range', '기간별 — 합쳐서']].forEach(function (m, i) { opt($('pdMode'), m[1], m[0], i === 1); });
+    $('pdTopic').addEventListener('change', function () { fillPicks(); draw(); });
+    $('pdMode').addEventListener('change', function () { fillDays(); draw(); });
+    $('pdEtf').addEventListener('change', function () { fillPicks(true); draw(); });   
     $('pdB').addEventListener('change', draw);
+    var edge = function (sel, idx) { return sel.options.length && sel.selectedIndex === idx(sel) ? null : sel.value; };
+    $('pdDay').addEventListener('change', function () { want.day = edge(this, function () { return 0; }); draw(); });
+    $('pdFrom').addEventListener('change', function () { want.from = edge(this, function () { return 0; }); draw(); });
+    $('pdTo').addEventListener('change', function () { want.to = edge(this, function (s) { return s.options.length - 1; }); draw(); });
     $('pdRecalc').addEventListener('click', recalc);
-    $('pdBase').addEventListener('click', function () { stop(); mine[kind()] = null; fillPick(); draw(); });
+    $('pdBase').addEventListener('click', function () { stop(); mine[topic().key] = null; fillPicks(); draw(); });
+    $('pdPassForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (!$('pdPass').value) { status('비밀번호 필요', true); return; }
+      learn.pass = $('pdPass').value;
+      loadLearn();
+    });
   }
   async function show() {
     var git = env.git();
     if (!git) { status('깃 연결 필요 · 시뮬레이터 탭', true); $('pdBody').hidden = true; return; }
-    if (base) { fillPick(); draw(); return; }
+    $('pdPassCtl').hidden = !!learn.res; $('pdOpen').hidden = !!learn.res;
+    if (base) { fillPicks(); draw(); return; }
     var my = ++loadSeq;
     status('기간 누적 읽는 중');
     try {
       var text = await G.fetchText(git, PATH);
       if (my !== loadSeq) return;
-      if (!text) { status('미리 계산한 기간 누적이 아직 없습니다 — [지금 조건으로 다시 계산]으로 볼 수 있습니다', true); fillPick(); draw(); return; }
-      base = JSON.parse(text);
-      if (!base || !Array.isArray(base.days) || !base.cond) throw new Error('기간 누적 자료 모양이 다릅니다');
-      fillPick(); draw();
+      if (text) {
+        base = JSON.parse(text);
+        if (!base || !Array.isArray(base.days) || !base.cond) throw new Error('기간 누적 자료 모양이 다릅니다');
+      }
+      fillPicks(); draw();
+      if (!text) status('미리 계산한 손익이 아직 없습니다 — [지금 조건으로 다시 계산]으로 볼 수 있습니다', true);
     } catch (err) {
       if (my === loadSeq) status(err.message, true);
     }
   }
-  function names(d) {
+  function lock() {
+    learn = { pass: null, res: null, days: {}, tilt: null, cache: {} }; learnSeq++;
+    if (!ui) return;
+    $('pdPass').value = ''; $('pdPassCtl').hidden = false; $('pdOpen').hidden = false;
+  }
+  async function loadLearn() {
+    var git = env.git(), my = ++learnSeq, pass = learn.pass;
+    if (!git) { status('깃 연결 필요 · 시뮬레이터 탭', true); return; }
+    var open = async function (p) { var t = await G.fetchText(git, p); return t ? JSON.parse(await root.Seal.open(JSON.parse(t), pass)) : null; };
+    try {
+      status('학습 자료 읽는 중');
+      var res = await open('learn/result.json');
+      if (my !== learnSeq) return;
+      if (!res) { status('학습 결과 없음', true); return; }
+      var days = {};
+      for (var i = 0; i < res.days.length; i++) {
+        status('학습 자료 읽는 중 · 날짜별 ' + (i + 1) + ' / ' + res.days.length);
+        days[res.days[i]] = await open('learn/days/' + res.days[i] + '.json');
+        if (my !== learnSeq) return;
+      }
+      var tilt = null;
+      try { tilt = TV.check(await open(TV.PATH)); } catch (err) { tilt = null; }
+      if (my !== learnSeq) return;
+      learn.res = res; learn.days = days; learn.tilt = tilt; learn.cache = {};
+      $('pdPassCtl').hidden = true; $('pdOpen').hidden = true;
+      status('학습 ' + res.days.length + '일 · ' + res.days[0] + ' ~ ' + res.days[res.days.length - 1] + (tilt ? '' : ' · TIME 덜/더 헷지 자료 없음'));
+      fillPicks(); draw();
+    } catch (err) {
+      if (my !== learnSeq) return;
+      if (/비밀번호/.test(err.message)) { learn.pass = null; $('pdPass').value = ''; }
+      status(err.message, true);
+    }
+  }
+  function combined(list) {
+    var key = list.join(',');
+    if (!learn.cache[key]) learn.cache[key] = LC.combine(list.map(function (d) { return learn.days[d]; }));
+    return learn.cache[key];
+  }
+  function sheet() { var k = topic().key; return mine[k] || (base ? { kind: k, cond: base.cond[k], days: base.days, made: base.made, first: true } : null); }
+  function names() {
     var nm = {};
-    d.days.forEach(function (x) { Object.keys(x.names || {}).forEach(function (c) { nm[c] = x.names[c]; }); });
+    if (base) base.days.forEach(function (x) { Object.keys(x.names || {}).forEach(function (c) { nm[c] = x.names[c]; }); });
+    if (learn.res) learn.res.etfs.forEach(function (e) { nm[e.code] = e.name; });
+    if (learn.tilt) learn.tilt.etfs.forEach(function (e) { nm[e.code] = e.name; });
     return nm;
   }
-  function fillPick() {
-    var d = doc(), sel = $('pdEtf'), keep = sel.value;
+  function tiltDays() {
+    var code = $('pdEtf').value;
+    if (!learn.tilt) return [];
+    return TV.compute(learn.tilt, { code: code }).days;
+  }
+  function daysOf() {
+    var t = topic().key, s = sheet();
+    if (t === 'sim' || t === 'cross') return s ? s.days.filter(function (x) { return x[t]; }).map(function (x) { return x.day; }) : [];
+    if (!learn.res) return [];
+    if (t === 'speed') return learn.res.days.filter(function (d) { return learn.days[d] && learn.days[d].fast; });
+    if (t === 'pick') { var g = learn.res.fast && learn.res.fast.pick.groups[$('pdEtf').value === TIGER ? 'tiger' : 'rest']; return g ? g.tests.map(function (x) { return x.day; }) : []; }
+    if (t === 'tilt') return tiltDays().map(function (d) { return d.us; });
+    return learn.res.days.slice();
+  }
+  function fillSel(sel, list, keep, dflt) {
     sel.textContent = '';
-    $('pdBCtl').hidden = kind() !== 'cross';
-    if (!d) return;
-    var nm = names(d), codes = [], seen = {};
-    if (kind() === 'sim') {
-      opt(sel, '지수형 종목 합(액티브 제외)', 'ALL', keep === 'ALL' || !keep);
-      d.days.forEach(function (x) { (x.sim || []).forEach(function (r) { if (!seen[r.code]) { seen[r.code] = 1; codes.push(r.code); } }); });
-    } else {
-      d.days.forEach(function (x) { (x.cross || []).forEach(function (r) { if (!seen[r.a]) { seen[r.a] = 1; codes.push(r.a); } }); });
-    }
-    codes.forEach(function (c) { opt(sel, (nm[c] || c) + ' (' + c + ')', c, c === keep); });
-    if (kind() === 'cross') {
-      if (!codes.some(function (c) { return c === keep; })) sel.value = codes.indexOf('133690') >= 0 ? '133690' : (codes[0] || '');
-      fillB();
-    }
+    list.forEach(function (v) { opt(sel, v[1], v[0], false); });
+    sel.value = list.some(function (v) { return v[0] === keep; }) ? keep : dflt;
   }
-  function fillB() {
-    var d = doc(), sel = $('pdB'), keep = sel.value, a = $('pdEtf').value, nm = d ? names(d) : {}, list = [], seen = {};
-    sel.textContent = '';
-    if (!d) return;
-    d.days.forEach(function (x) { (x.cross || []).forEach(function (r) { if (r.a === a && !seen[r.b]) { seen[r.b] = 1; list.push(r.b); } }); });
-    list.forEach(function (c) { opt(sel, (nm[c] || c) + ' (' + c + ')', c, c === keep); });
-    if (!list.some(function (c) { return c === keep; })) {
-      var rise = list.filter(function (c) { return /RISE/.test(nm[c] || ''); })[0];
-      sel.value = rise || list[0] || '';
+  function fillPicks(keepEtf) {
+    var t = topic().key, nm = names(), sel = $('pdEtf'), keep = sel.value, list = [], s = sheet(), seen = {};
+    $('pdRecalc').hidden = !(t === 'sim' || t === 'cross'); $('pdBase').hidden = !mine[t];
+    $('pdBCtl').hidden = !(t === 'cross' || t === 'xl');
+    $('pdEtfLab').textContent = t === 'pick' ? '묶음' : (t === 'cross' || t === 'xl' ? '체결 종목' : '종목');
+    if (!keepEtf) {
+      if (t === 'sim' && s) {
+        list.push(['ALL', '지수형 종목 합(액티브 제외)']);
+        s.days.forEach(function (x) { (x.sim || []).forEach(function (r) { if (!seen[r.code]) { seen[r.code] = 1; list.push([r.code, (nm[r.code] || r.code) + ' (' + r.code + ')']); } }); });
+      } else if (t === 'cross' && s) {
+        s.days.forEach(function (x) { (x.cross || []).forEach(function (r) { if (!seen[r.a]) { seen[r.a] = 1; list.push([r.a, (nm[r.a] || r.a) + ' (' + r.a + ')']); } }); });
+      } else if (t === 'xl' && learn.res && learn.res.cross) {
+        learn.res.cross.order.forEach(function (k) { var a = k.split('|')[0]; if (!seen[a]) { seen[a] = 1; list.push([a, (nm[a] || a) + ' (' + a + ')']); } });
+      } else if (t === 'pick') {
+        list = [['rest', 'TIGER 나스닥 뺀 종목'], [TIGER, 'TIGER 나스닥']];
+      } else if (t === 'speed') {
+        list = [['all', '전 종목'], ['rest', 'TIGER 나스닥 뺀 종목'], ['tiger', 'TIGER 나스닥']];
+        if (learn.res && learn.res.fast) Object.keys(learn.res.fast.speed.etfs).forEach(function (c) { list.push([c, (nm[c] || c) + ' (' + c + ')']); });
+      } else if (t === 'tilt' && learn.tilt) {
+        learn.tilt.etfs.forEach(function (e) { list.push([e.code, e.name + ' (' + e.code + ')']); });
+      } else if (t === 'hedge') {
+        list = [['ALL', '전 종목 합(지수형)']];
+      } else if (learn.res) {
+        list.push(['ALL', '전 종목(지수형)']);
+        learn.res.etfs.forEach(function (e) { list.push([e.code, e.name + ' (' + e.code + ')']); });
+      }
+      fillSel(sel, list, keep, list.length ? (list.some(function (v) { return v[0] === TIGER; }) && (t === 'cross' || t === 'xl') ? TIGER : list[0][0]) : '');
     }
+    if (t === 'cross' || t === 'xl') {
+      var a = sel.value, bl = [], bseen = {}, keepB = $('pdB').value;
+      if (t === 'cross' && s) s.days.forEach(function (x) { (x.cross || []).forEach(function (r) { if (r.a === a && !bseen[r.b]) { bseen[r.b] = 1; bl.push([r.b, (nm[r.b] || r.b) + ' (' + r.b + ')']); } }); });
+      if (t === 'xl' && learn.res && learn.res.cross) learn.res.cross.order.forEach(function (k) { var p = k.split('|'); if (p[0] === a && !bseen[p[1]]) { bseen[p[1]] = 1; bl.push([p[1], (nm[p[1]] || p[1]) + ' (' + p[1] + ')']); } });
+      var rise = bl.filter(function (v) { return /RISE/.test(v[1]); })[0];
+      fillSel($('pdB'), bl, keepB, rise ? rise[0] : (bl[0] ? bl[0][0] : ''));
+    }
+    fillDays();
   }
-  function lines(d) {
-    var k = kind(), a = $('pdEtf').value, b = $('pdB').value;
-    return d.days.filter(function (x) { return x[k]; }).map(function (x) {
-      return { day: x.day, v: k === 'sim' ? PC.simLine(x.sim, a || 'ALL') : PC.crossLine(x.cross, a, b) };
-    });
+  function fillDays() {
+    var ds = daysOf(), day = daily(), opts = ds.map(function (d) { return [d, d]; }), last = ds[ds.length - 1] || '';
+    $('pdDayCtl').hidden = !day; $('pdRangeCtl').hidden = day;
+    var d0 = want.day ? (ds.indexOf(want.day) >= 0 ? want.day : (ds.filter(function (d) { return d < want.day; }).slice(-1)[0] || last)) : last;
+    var f0 = want.from ? (ds.filter(function (d) { return d >= want.from; })[0] || ds[0] || '') : (ds[0] || '');
+    var t0 = want.to ? (ds.filter(function (d) { return d <= want.to; }).slice(-1)[0] || last) : last;
+    fillSel($('pdDay'), opts.slice().reverse(), d0, last);
+    fillSel($('pdFrom'), opts, f0, ds[0] || '');
+    fillSel($('pdTo'), opts, t0, last);
   }
+  function picked() {
+    var ds = daysOf();
+    if (daily()) return ds.filter(function (d) { return d === $('pdDay').value; });
+    var a = $('pdFrom').value, b = $('pdTo').value;
+    if (a > b) { var t = a; a = b; b = t; }
+    return ds.filter(function (d) { return d >= a && d <= b; });
+  }
+  function view() {
+    var t = topic(), list = picked(), nm = names(), code = $('pdEtf').value;
+    if (t.learn && !learn.res) return { title: t.name, desc: '학습 비밀번호를 넣고 [학습 열기]를 누르면 보입니다.', cards: [], table: null, notes: [] };
+    if (!list.length) return { title: t.name, desc: '고른 날에 자료가 없습니다.', cards: [], table: null, notes: [] };
+    var span = list.length === 1 ? list[0] : list[0] + ' ~ ' + list[list.length - 1] + ' · ' + list.length + '일';
+    var who = nm[code] || ({ ALL: '전 종목', all: '전 종목', rest: 'TIGER 나스닥 뺀 종목', tiger: 'TIGER 나스닥' })[code] || code;
+    var v = BUILD[t.key](list, code, nm);
+    v.title = t.name + ' · ' + (v.who || who) + ' · ' + span;
+    return v;
+  }
+  var BUILD = {
+    sim: function (list, code, nm) {
+      var s = sheet(), rowsOf = function (d) { return (s.days.filter(function (x) { return x.day === d; })[0] || {}).sim || []; };
+      var lines = list.map(function (d) { return { day: d, v: PC.simLine(rowsOf(d), code) }; }), have = lines.filter(function (l) { return l.v; });
+      var desc = (s.first ? '처음 조건(날마다 자동 계산)' : '지금 조건으로 다시 계산') + ' — ' + env.simText(s.cond);
+      if (daily()) {
+        var rows = rowsOf(list[0]).map(function (r) {
+          return [(nm[r.code] || r.code) + (r.rec ? ' *' : ''), ui.cnt(r.buys) + ' · ' + ui.cnt(r.sells), ui.krw(r.turnover, false), won(r.real), won(r.unreal), won(r.fee), won(r.spread), won(r.total), r.turnover ? ui.bp(r.total / r.turnover * 1e4) : '–'];
+        });
+        var all = PC.simLine(rowsOf(list[0]), 'ALL');
+        if (all) rows.push(['지수형 종목 합', ui.cnt(all.buys) + ' · ' + ui.cnt(all.sells), ui.krw(all.turnover, false), won(all.real), won(all.unreal), won(all.fee), won(all.spread), won(all.total), all.turnover ? ui.bp(all.total / all.turnover * 1e4) : '–']);
+        var x = lines[0].v;
+        return { desc: desc, cards: x ? [['그날 합계', won(x.total), '거래대금 대비 ' + (x.turnover ? ui.bp(x.total / x.turnover * 1e4) : '–'), 'var(--s1)'], ['확정', won(x.real), ''], ['평가', won(x.unreal), '그날 끝 rNAV'],
+          ['해외선물 수수료', won(x.fee), ui.cnt(x.ctrF) + '계약'], ['헷지 호가 비용', won(x.spread), '달러선물 ' + ui.cnt(x.ctrU) + '계약'], ['거래대금', ui.krw(x.turnover, false), '']] : [],
+          table: { cap: '종목별 — 그날 · * = 앱 rNAV 기록 기준(액티브)', head: ['종목', '매수 · 매도 체결', '거래대금', '확정', '평가', '해외선물 수수료', '헷지 호가 비용', '합계', '거래대금 대비'], rows: rows },
+          notes: ['* 액티브 종목은 지수를 그대로 따르지 않아 앱 rNAV 기록을 호가 중심으로 씁니다 — 기록이 시장가와 벌어진 날은 금액이 수십억으로 튀어 지수형 합에서 뺍니다.'] };
+      }
+      var sm = PC.summary(lines, 'total'), turn = sum(have, function (l) { return l.v.turnover; }), cum = 0;
+      return { desc: desc, cards: have.length ? [['기간 합계', won(sm.sum), '거래대금 대비 ' + (turn ? ui.bp(sm.sum / turn * 1e4) : '–'), 'var(--s1)'], ['하루 평균', won(sm.mean), sm.days + '일'],
+        ['번 날', sm.win + ' / ' + sm.days + '일', ''], ['가장 나빴던 날', won(sm.worst.v), sm.worst.day], ['가장 좋았던 날', won(sm.best.v), sm.best.day], ['거래대금 합계', ui.krw(turn, false), '']] : [],
+        chart: { cum: true, series: [{ name: '합계 누적', values: have.map(function (l) { return l.v.total; }) }, { name: '확정 손익 누적', values: have.map(function (l) { return l.v.real; }) }], days: have.map(function (l) { return l.day; }) },
+        table: { cap: '날짜별', head: ['날짜', '매수 · 매도 체결', '거래대금', '확정', '평가', '해외선물 수수료', '헷지 호가 비용', '그날 합계', '거래대금 대비', '누적'],
+          rows: lines.map(function (l) { var x = l.v; if (!x) return [l.day, '그날 자료 없음']; cum += x.total;
+            return [l.day, ui.cnt(x.buys) + ' · ' + ui.cnt(x.sells), ui.krw(x.turnover, false), won(x.real), won(x.unreal), won(x.fee), won(x.spread), won(x.total), x.turnover ? ui.bp(x.total / x.turnover * 1e4) : '–', won(cum)]; }) },
+        notes: [code === 'ALL' ? '지수형 종목 합 — TIME 액티브 2종목은 빼고(앱 rNAV 기록 기준이라 금액이 튐), 종목으로 골라 따로 봅니다.' : null, '날마다 0 에서 시작합니다(하루 탭과 같은 값).'] };
+    },
+    cross: function (list, code, nm) {
+      var s = sheet(), b = $('pdB').value, rowsOf = function (d) { return (s.days.filter(function (x) { return x.day === d; })[0] || {}).cross || []; };
+      var lines = list.map(function (d) { return { day: d, v: PC.crossLine(rowsOf(d), code, b) }; }), have = lines.filter(function (l) { return l.v; });
+      var desc = (s.first ? '처음 조건(날마다 자동 계산)' : '지금 조건으로 다시 계산') + ' — ' + env.crossText(s.cond), who = (nm[code] || code) + ' → ' + (nm[b] || b);
+      if (daily()) {
+        var x = lines[0].v;
+        return { who: who, desc: desc, cards: x ? [['그날 합계', won(x.total), '체결 1억 원당 ' + per(x.total, x.turnover), 'var(--s1)'], ['호가 수익', won(x.edge), ui.cnt(x.n) + '회'], ['반대쪽 맞추기', won(x.flat), ''],
+          ['맞추기 전 변동', won(x.pre), ''], ['맞출 때 비용', won(x.cost), ''], ['헷지 없이 그대로', won(x.solo), '']] : [],
+          table: { cap: '맞추는 종목별 — 그날', head: ['맞추는 종목', '합계', '체결 1억 원당', '호가 수익', '반대쪽 맞추기', '맞추기 전 변동', '맞출 때 비용', '맞춘 뒤 변동', '헷지 없이 그대로'],
+            rows: rowsOf(list[0]).filter(function (r) { return r.a === code; }).map(function (r) { return [nm[r.b] || r.b, won(r.total), per(r.total, r.turnover), won(r.edge), won(r.flat), won(r.pre), won(r.cost), won(r.post), won(r.solo)]; }) }, notes: [] };
+      }
+      var sm = PC.summary(lines, 'total'), turn = sum(have, function (l) { return l.v.turnover; }), cum = 0;
+      return { who: who, desc: desc, cards: have.length ? [['기간 합계', won(sm.sum), '체결 1억 원당 ' + per(sm.sum, turn), 'var(--s1)'], ['하루 평균', won(sm.mean), sm.days + '일'], ['번 날', sm.win + ' / ' + sm.days + '일', ''],
+        ['가장 나빴던 날', won(sm.worst.v), sm.worst.day], ['헷지 없이 그대로 합계', won(PC.summary(lines, 'solo').sum), '']] : [],
+        chart: { cum: true, series: [{ name: '교차 헷지 누적', values: have.map(function (l) { return l.v.total; }) }, { name: '헷지 없이 그대로 누적', values: have.map(function (l) { return l.v.solo; }) }], days: have.map(function (l) { return l.day; }) },
+        table: { cap: '날짜별', head: ['날짜', '체결', '거래대금', '호가 수익', '반대쪽 맞추기', '맞추기 전 변동', '맞출 때 비용', '맞춘 뒤 변동', '그날 합계', '체결 1억 원당', '누적', '헷지 없이 그대로', '체결 종목 순잔고'],
+          rows: lines.map(function (l) { var x = l.v; if (!x) return [l.day, '그날 자료 없음']; cum += x.total;
+            return [l.day, ui.cnt(x.n) + '회' + (x.queue ? '' : ' · 닿으면 전량'), ui.krw(x.turnover, false), won(x.edge), won(x.flat), won(x.pre), won(x.cost), won(x.post), won(x.total), per(x.total, x.turnover), won(cum), won(x.solo), qty(x.netA)]; }) },
+        notes: ['날마다 0 에서 시작합니다(하루 탭과 같은 값). 날을 넘겨 쌓이는 잔고 · 설정/환매는 주제 \'ETF 교차 헷지(잔고 이월 · 설정/환매)\'에서 봅니다.'] };
+    },
+    lead: function (list, code, nm) {
+      var val = function (R, c) { var x = R.lead[c]; if (!x || !x.lag) return null; var p3 = x.pred.filter(function (p) { return p.h === 3; })[0];
+        return { lag: x.lag.fut.meanLag, t90: x.lag.fut.t90, fx: x.lag.fx.meanLag, lead: x.lag.fut.etfLead, hit: p3 ? p3.hit : null }; };
+      var row = function (label, x) { return x ? [label, sec(x.lag), sec(x.t90), sec(x.fx), pct(x.lead), pct(x.hit, 1)] : [label, '자료 없음']; };
+      var head = ['', '선물을 따라오는 시간', '거의 다(90%)', '환율을 따라오는 시간', 'ETF 가 먼저 움직인 몫', '3초 뒤 방향 적중'];
+      var R = combined(list), x = val(R, code);
+      var cards = x ? [['선물을 따라오는 시간', sec(x.lag), '거의 다 ' + sec(x.t90), 'var(--s1)'], ['환율을 따라오는 시간', sec(x.fx), ''], ['ETF 가 먼저 움직인 몫', pct(x.lead), ''], ['3초 뒤 방향 적중', pct(x.hit, 1), '']] : [];
+      if (daily()) return { desc: '그날 하루로 다시 잰 값', cards: cards, table: { cap: '종목별 — 그날', head: ['종목'].concat(head.slice(1)), rows: ['ALL'].concat(R.etfs.map(function (e) { return e.code; })).map(function (c) { return row(c === 'ALL' ? '전 종목' : nm[c] || c, val(R, c)); }) }, notes: [] };
+      var per = list.map(function (d) { return { day: d, x: val(combined([d]), code) }; });
+      return { desc: '고른 기간을 합쳐서 다시 잰 값(학습 탭과 같은 계산) · 아래 표 = 날마다 따로', cards: cards,
+        chart: { fmt: sec, series: [{ name: '선물을 따라오는 시간', values: per.map(function (p) { return p.x ? p.x.lag : null; }) }, { name: '환율을 따라오는 시간', values: per.map(function (p) { return p.x ? p.x.fx : null; }) }], days: list },
+        table: { cap: '날짜별 — 날마다 따로 잰 값', head: ['날짜'].concat(head.slice(1)), rows: per.map(function (p) { return row(p.day, p.x); }) }, notes: [] };
+    },
+    un: function (list, code, nm) {
+      var val = function (R, c) { var u = R.unhedged[c]; return u ? { A: u.mean.A, B: u.mean.B, C: u.mean.C, n: u.n, posA: u.pos.A } : null; };
+      var row = function (label, x) { return x ? [label, ui.cnt(x.n) + '번', per100m(x.A), per100m(x.B), per100m(x.C), pct(x.posA)] : [label, '자료 없음']; };
+      var head = ['', '한쪽 체결', '① 바로 반대매매', '② 30초 기다리기', '③ 선물 헷지', '① 손해 안 난 비율'];
+      var R = combined(list), x = val(R, code);
+      var cards = x ? [['① 바로 반대매매', per100m(x.A), '체결 1억 원당'], ['② 30초 기다리기', per100m(x.B), '체결 1억 원당', 'var(--s1)'], ['③ 선물 헷지', per100m(x.C), '체결 1억 원당'], ['한쪽 체결', ui.cnt(x.n) + '번', '']] : [];
+      if (daily()) return { desc: '그날 하루로 다시 잰 값 · 우리 체결은 가정', cards: cards, table: { cap: '종목별 — 그날', head: ['종목'].concat(head.slice(1)), rows: ['ALL'].concat(R.etfs.map(function (e) { return e.code; })).map(function (c) { return row(c === 'ALL' ? '전 종목' : nm[c] || c, val(R, c)); }) }, notes: [] };
+      var per = list.map(function (d) { return { day: d, x: val(combined([d]), code) }; });
+      return { desc: '고른 기간을 합쳐서 다시 잰 값 · 아래 표 = 날마다 따로 · 우리 체결은 가정', cards: cards,
+        chart: { fmt: per100m, series: [{ name: '① 바로 반대매매', values: per.map(function (p) { return p.x ? p.x.A : null; }) }, { name: '③ 선물 헷지', values: per.map(function (p) { return p.x ? p.x.C : null; }) }], days: list },
+        table: { cap: '날짜별 — 체결 1억 원당', head: ['날짜'].concat(head.slice(1)), rows: per.map(function (p) { return row(p.day, p.x); }) }, notes: [] };
+    },
+    imp: function (list, code, nm) {
+      var val = function (R, c) { var h = ((R.impact[c] || { hz: [] }).hz.filter(function (z) { return z.H === 60; })[0]); return h && h.bF != null ? { sF: h.sF, sX: h.sX, rest: 1 - h.r2, bF: h.bF, bX: h.bX } : null; };
+      var row = function (label, x) { return x ? [label, pct(x.sF), pct(x.sX), pct(x.rest), x.bF.toFixed(2) + '%', x.bX.toFixed(2) + '%'] : [label, '자료 없음']; };
+      var head = ['', '선물 몫', '환율 몫', '그 밖', '선물 1% 에 ETF', '환율 1% 에 ETF'];
+      var R = combined(list), x = val(R, code);
+      var cards = x ? [['선물 몫', pct(x.sF), '1분 움직임 중', 'var(--s1)'], ['환율 몫', pct(x.sX), ''], ['그 밖', pct(x.rest), 'ETF 자체의 사고팔기 등'], ['선물 1% 에 ETF', x.bF.toFixed(2) + '%', '환율 1% 에 ' + x.bX.toFixed(2) + '%']] : [];
+      if (daily()) return { desc: '그날 하루로 다시 잰 값(1분 구간)', cards: cards, table: { cap: '종목별 — 그날', head: ['종목'].concat(head.slice(1)), rows: ['ALL'].concat(R.etfs.map(function (e) { return e.code; })).map(function (c) { return row(c === 'ALL' ? '전 종목' : nm[c] || c, val(R, c)); }) }, notes: [] };
+      var per = list.map(function (d) { return { day: d, x: val(combined([d]), code) }; });
+      return { desc: '고른 기간을 합쳐서 다시 잰 값(1분 구간) · 아래 표 = 날마다 따로', cards: cards,
+        chart: { fmt: function (v) { return pct(v); }, series: [{ name: '선물 몫', values: per.map(function (p) { return p.x ? p.x.sF : null; }) }, { name: '환율 몫', values: per.map(function (p) { return p.x ? p.x.sX : null; }) }], days: list },
+        table: { cap: '날짜별', head: ['날짜'].concat(head.slice(1)), rows: per.map(function (p) { return row(p.day, p.x); }) }, notes: [] };
+    },
+    hedge: function (list) {
+      var rowsOf = function (R) { return R.hedge.rows; }, at = function (rows, r, c) { return rows.filter(function (x) { return x.ratio === r && x.close === c; })[0]; };
+      var perDay = list.map(function (d) { return { day: d, rows: rowsOf(combined([d])) }; }), R = combined(list), rows = rowsOf(R), n = list.length;
+      var b = at(rows, 100, 22500), e95 = at(rows, 95, 22500);
+      var cards = [['100% 헷지', won(b.mean * n), n > 1 ? '하루 평균 ' + won(b.mean) : '그날', 'var(--s1)'], ['95% 헷지', won(e95.mean * n), '아낀 비용 하루 ' + won(e95.saving)],
+        ['95% 의 방향 운', won(e95.direction * n), '덜 헷지한 물량이 움직인 값'], ['95% 손익 흔들림', ui.krw(e95.risk, false), n >= 3 ? '날짜별 손익의 표준편차' : '하루 안에서 출렁인 정도']];
+      if (daily()) return { desc: '그날 전 종목 합 · 장중 그 비율만 헷지하고 나머지를 그 시각에', cards: cards,
+        table: { cap: '조합별 — 그날', head: ['장중 헷지 비율', '나머지 헷지 시각', '손익', '아낀 비용', '방향 운'], rows: rows.map(function (r) { return [r.ratio + '%', ui.clock(r.close), won(r.mean), won(r.saving), won(r.direction)]; }) }, notes: [] };
+      var cum100 = 0;
+      return { desc: '고른 기간 합 · 전 종목 · 나머지 헷지 시각 15:15', cards: cards,
+        chart: { cum: true, series: [{ name: '100% 헷지 누적', values: perDay.map(function (p) { return at(p.rows, 100, 22500).mean; }) }, { name: '95% 헷지 누적', values: perDay.map(function (p) { return at(p.rows, 95, 22500).mean; }) }], days: list },
+        table: { cap: '날짜별 — 그날 손익(나머지 15:15)', head: ['날짜'].concat(RATIOS.map(function (r) { return r + '%'; })).concat(['100% 누적']),
+          rows: perDay.map(function (p) { cum100 += at(p.rows, 100, 22500).mean; return [p.day].concat(RATIOS.map(function (r) { return won(at(p.rows, r, 22500).mean); })).concat([won(cum100)]); }) },
+        notes: ['하루 이틀로는 덜 헷지한 쪽이 좋아 보여도 대부분 방향 운입니다 — 추천은 학습 탭(10일 치부터).'] };
+    },
+    xl: function (list, code, nm) {
+      var b = $('pdB').value, key = code + '|' + b, R = combined(list), p = R.cross && R.cross.pairs[key], who = (nm[code] || code) + ' → ' + (nm[b] || b);
+      if (!p) return { who: who, desc: '고른 날에 이 짝의 자료가 없습니다.', cards: [], table: null, notes: [] };
+      var main = p.cells.filter(function (c) { return c.t === R.cross.main && c.m === 0; })[0];
+      var tot = sum(p.daily, function (d) { return d.total + d.carry; });
+      var cards = [['합계(밤사이 포함)', won(tot), p.daily.length + '일', 'var(--s1)'], ['하루 평균', won(main.total), '15:00 시장가 · 하루 ' + ui.krw(R.cross.amount, false)],
+        ['맞추기 전 변동', won(main.pre), '방향 운 · 하루 평균'], ['맞출 때 비용', won(main.cost), '하루 평균'], ['가장 나빴던 날', won(main.worst), '']];
+      if (daily()) return { who: who, desc: '그날 · 맞추는 시각 × 주문 방식', cards: cards,
+        table: { cap: '맞추는 시각 · 주문별 — 그날', head: ['맞추는 시각', '주문', '손익', '맞추기 전 변동', '맞출 때 비용', '맞춘 뒤 변동', '지정가 체결'],
+          rows: p.cells.map(function (c) { return [ui.clock(c.t), c.m ? '지정가' : '시장가', won(c.total), won(c.pre), won(c.cost), won(c.post), c.m ? (c.fill == null ? '–' : pct(c.fill)) : '–']; }) }, notes: [] };
+      var cuText = function (n, unit) { return (n < 0 ? '−' : '') + ui.cnt(Math.abs(n)) + '주' + (unit ? '(' + (Math.abs(n) / unit).toFixed(2) + 'CU)' : ''); };
+      return { who: who, desc: '고른 기간 · 잔고를 날을 넘겨 쌓고 묶음만큼 설정/환매(학습 탭과 같은 계산 — 기간의 첫날부터 쌓음)', cards: cards,
+        chart: { cum: true, series: [{ name: '누적(밤사이 포함)', values: p.daily.map(function (d) { return d.total + d.carry; }) }, { name: '맞추기 전 변동 누적', values: p.daily.map(function (d) { return d.pre; }) }], days: p.daily.map(function (d) { return d.day; }) },
+        table: { cap: '날짜별', head: ['날짜', '그날 손익', '밤사이 변동', '누적', nm[code] + ' 누적 잔고', nm[b] + ' 누적 잔고', '설정 · 환매'],
+          rows: p.daily.map(function (d) { return [d.day, won(d.total), won(d.carry), won(d.cum), cuText(d.devA, p.cuA), cuText(d.devB, p.cuB),
+            d.ev.map(function (e) { return (nm[code] || code) + ' ' + e.a + ' ' + e.m + 'CU · ' + (nm[b] || b) + ' ' + e.b + ' ' + e.n + 'CU'; }).join(' / ') || '–']; }) }, notes: [] };
+    },
+    speed: function (list, code) {
+      var cellsOf = function (R) { var s = R.fast && R.fast.speed; if (!s) return null; var g = s.groups[code] || s.etfs[code]; return g ? g.cells : null; };
+      var R = combined(list), cs = cellsOf(R);
+      if (!cs) return { desc: '고른 날에 시세망 자료(체결 건별 · 호가 잔량)가 없습니다.', cards: [], table: null, notes: [] };
+      var V = function (cells, k) { return cells.filter(function (c) { return c.key === k; })[0]; };
+      var cards = [['0.1초에 고친 호가 · 10초 뒤', tick(V(cs, 'lag1').m10), '1억 원당 ' + per100m(V(cs, 'lag1').bp10), 'var(--s1)'], ['늦은 LP', tick(V(cs, 'follow').m10), '1억 원당 ' + per100m(V(cs, 'follow').bp10)],
+        ['1초 늦게', tick(V(cs, 'lag10').m10), ''], ['3초 늦게', tick(V(cs, 'lag30').m10), ''], ['하루 체결(0.1초)', ui.cnt(V(cs, 'lag1').perDay) + '건', '우리 주문 1주로 본 수']];
+      if (daily()) return { desc: '그날 · 값은 호가 잔량 기록 · 줄 위치 판정(엄격)', cards: cards,
+        table: { cap: '고치는 방식별 — 그날', head: ['고치는 방식', '체결', '1초 뒤', '10초 뒤', '60초 뒤', '1억 원당(10초)', '좋은 · 나쁜 체결'],
+          rows: cs.map(function (c) { return [c.name, ui.cnt(c.perDay) + '건', tick(c.m1), tick(c.m10), tick(c.m60), per100m(c.bp10), pct(c.good) + ' · ' + pct(c.bad)]; }) }, notes: [] };
+      var per = list.map(function (d) { return { day: d, cs: cellsOf(combined([d])) }; });
+      var keys = ['follow', 'lag30', 'lag10', 'lag1', 'pull'], label = { follow: '늦은 LP', lag30: '3초 늦게', lag10: '1초 늦게', lag1: '0.1초', pull: '0.1초 + 빼기' };
+      return { desc: '고른 기간을 합쳐서(체결 수로 가중) · 아래 표 = 날마다 따로', cards: cards,
+        chart: { fmt: tick, series: [{ name: '0.1초에 고친 호가', values: per.map(function (p) { return p.cs ? V(p.cs, 'lag1').m10 : null; }) }, { name: '늦은 LP', values: per.map(function (p) { return p.cs ? V(p.cs, 'follow').m10 : null; }) }], days: list },
+        table: { cap: '날짜별 — 체결 10초 뒤(틱)', head: ['날짜'].concat(keys.map(function (k) { return label[k]; })),
+          rows: per.map(function (p) { return p.cs ? [p.day].concat(keys.map(function (k) { return tick(V(p.cs, k).m10); })) : [p.day, '그날 자료 없음']; }) }, notes: [] };
+    },
+    pick: function (list, code) {
+      var gk = code === TIGER ? 'tiger' : 'rest', pk = learn.res.fast.pick, g = pk.groups[gk], who = gk === 'tiger' ? 'TIGER 나스닥' : 'TIGER 나스닥 뺀 종목';
+      var tests = g.tests.filter(function (x) { return list.indexOf(x.day) >= 0; }), cellOf = function (x, q, stop) { return x.cells.filter(function (c) { return c.q === q && c.stop === stop; })[0]; };
+      var tot = function (q, stop) { var n = 0, k = 0; tests.forEach(function (x) { var c = cellOf(x, q, stop); n += c.n; k += c.krw; }); return { n: n, krw: k, win: tests.filter(function (x) { return cellOf(x, q, stop).krw > 0; }).length }; };
+      var m = tot(pk.main, 'none'), w = tot(pk.qs[0], 'none'), base = { n: sum(tests, function (x) { return x.base.n; }), krw: sum(tests, function (x) { return x.base.krw; }) }, nt = tests.length;
+      var cards = [['상위 ' + (pk.main * 100) + '% · ' + (nt > 1 ? '합계' : '그날'), won(m.krw), ui.cnt(m.n) + '건 · 번 날 ' + m.win + ' / ' + nt + '일', 'var(--s1)'],
+        ['상위 ' + (pk.qs[0] * 100) + '%', won(w.krw), ui.cnt(w.n) + '건 · 번 날 ' + w.win + ' / ' + nt + '일'], ['고르지 않음(후보 전부)', won(base.krw), ui.cnt(base.n) + '건']];
+      if (daily()) {
+        var x = tests[0];
+        return { who: who, desc: '그날 — 그 앞날(' + x.train + '일)로만 배운 점수 · 값은 호가 잔량 기록', cards: cards,
+          table: { cap: '고른 범위 × 손절 — 그날', head: ['고른 범위', '손절', '건수', '+1틱에 판 건', '건당', '손익'],
+            rows: x.cells.map(function (c) { return ['상위 ' + (c.q * 100) + '%', c.stop === 'none' ? '없음' : '1틱 더 밀리면', ui.cnt(c.n) + '건', ui.cnt(c.tp) + '건', c.n ? tick(c.pnl / c.n) : '–', won(c.krw)]; })
+              .concat([['고르지 않음', '없음', ui.cnt(x.base.n) + '건', '', x.base.n ? tick(x.base.pnl / x.base.n) : '–', won(x.base.krw)]]) }, notes: [] };
+      }
+      var cumQ = 0;
+      return { who: who, desc: '고른 기간의 시험 날 합 · 시험 날마다 그 앞날로만 배운 점수(기간과 상관없이 전체 학습의 값)', cards: cards,
+        chart: { cum: true, series: pk.qs.slice(0).reverse().slice(0, 2).map(function (q) { return { name: '상위 ' + (q * 100) + '% 누적', values: tests.map(function (x) { return cellOf(x, q, 'none').krw; }) }; }), days: tests.map(function (x) { return x.day; }) },
+        table: { cap: '시험 날별 — 손절 없음 · 건수 · 그날 손익', head: ['날짜', '배운 날', '후보'].concat(pk.qs.map(function (q) { return '상위 ' + (q * 100) + '%'; })).concat(['고르지 않음', '상위 ' + (pk.main * 100) + '% 누적']),
+          rows: tests.map(function (x) { cumQ += cellOf(x, pk.main, 'none').krw; return [x.day, x.train + '일', ui.cnt(x.cand) + '번'].concat(pk.qs.map(function (q) { var c = cellOf(x, q, 'none'); return ui.cnt(c.n) + '건 · ' + won(c.krw); }))
+            .concat([ui.cnt(x.base.n) + '건 · ' + won(x.base.krw), won(cumQ)]); }) },
+        notes: ['0.1초 뒤 그 1호가를 남보다 먼저 다 가져간다고 본 값입니다(실제로는 경쟁 · 주문 지연만큼 나쁨).'] };
+    },
+    tilt: function (list, code) {
+      if (!learn.tilt) return { desc: 'TIME 덜/더 헷지 자료를 읽지 못했습니다.', cards: [], table: null, notes: [] };
+      var r = TV.compute(learn.tilt, { code: code }), key = r.key, ds = r.days.filter(function (d) { return list.indexOf(d.us) >= 0; });
+      var tl = sum(ds, function (d) { return d.dir ? d.tilt[key] : 0; }), un = sum(ds, function (d) { return d.un[key]; }), inn = ds.filter(function (d) { return d.dir; }), hit = inn.filter(function (d) { return d.tilt.gross > 0; }).length;
+      var cards = [['덜/더 헷지', won(tl), '비용 넣고 · 들어간 날 ' + inn.length + '일', 'var(--s1)'], ['맞은 날', inn.length ? pct(hit / inn.length) : '–', hit + ' / ' + inn.length + '일'], ['미헷지 → 장 막판 헷지', won(un), ds.length + '일']];
+      var dirName = { 1: '덜 헷지', '-1': '더 헷지' }, gap = function (g) { return (g > 0 ? '+' : (g < 0 ? '−' : '')) + Math.abs(g * 100).toFixed(2) + '%'; };
+      var row = function (d) { return [d.us, gap(d.g), d.dir ? dirName[d.dir] : '쉼', ui.px(d.entry, 2), ui.px(d.exit, 2), d.dir ? won(d.tilt[key]) : '–', won(d.un[key])]; };
+      var head = ['미국 날짜', '구성종목 − 지수', '방향', '들어간 값', '닫은 값', '덜/더 헷지 손익', '미헷지 손익'];
+      if (daily()) return { desc: '미국 장 하루 · 미 동부 12시 · 1계약 · 기준 0 · ETF 보유 · 비용 넣고(TIME 탭 처음 값)', cards: cards, table: { cap: '그날', head: head, rows: ds.map(row) }, notes: [] };
+      var cum = 0;
+      return { desc: '고른 기간의 미국 장 합 · 미 동부 12시 · 1계약 · 기준 0 · ETF 보유 · 비용 넣고(TIME 탭 처음 값)', cards: cards,
+        chart: { cum: true, series: [{ name: '덜/더 헷지 누적', values: ds.map(function (d) { return d.dir ? d.tilt[key] : 0; }) }, { name: '미헷지 → 장 막판 누적', values: ds.map(function (d) { return d.un[key]; }) }], days: ds.map(function (d) { return d.us; }) },
+        table: { cap: '미국 장 날짜별', head: head.concat(['덜/더 누적']), rows: ds.map(function (d) { cum += d.dir ? d.tilt[key] : 0; return row(d).concat([won(cum)]); }).reverse() }, notes: ['표는 최근 날이 위입니다. 바꾸는 시각 · 계약 수 등을 바꿔 보려면 TIME 덜/더 헷지 탭.'] };
+    }
+  };
   function draw() {
-    var d = doc();
-    $('pdBase').hidden = !mine[kind()];
-    if (!d || !d.days.length) { $('pdBody').hidden = true; return; }
+    if (!ui) return;
+    var t = topic(), v = view(), git = env.git();
+    $('pdBase').hidden = !mine[t.key]; $('pdRecalc').hidden = !(t.key === 'sim' || t.key === 'cross');
+    if (!git) { $('pdBody').hidden = true; return; }
     $('pdBody').hidden = false;
-    var k = kind(), ls = lines(d), have = ls.filter(function (l) { return l.v; }), nm = names(d);
-    var who = k === 'sim' ? ($('pdEtf').value === 'ALL' ? '지수형 종목 합' : nm[$('pdEtf').value] || $('pdEtf').value)
-      : (nm[$('pdEtf').value] || $('pdEtf').value) + ' → ' + (nm[$('pdB').value] || $('pdB').value);
-    $('pdTitle').textContent = (k === 'sim' ? '즉시 헷지' : 'ETF 교차 헷지') + ' · ' + who + ' · ' + have.length + '일';
-    $('pdCond').textContent = (d.first ? '처음 조건(날마다 자동 계산 · ' + (d.made || '') + ')' : '다시 계산한 조건(' + (d.made || '') + ')') + ' — ' +
-      (k === 'sim' ? env.simText(d.cond) : env.crossText(d.cond));
-    if (!have.length) {
-      $('pdStats').textContent = ''; $('pdChart').textContent = '';
-      ui.head($('pdDays'), ['날짜']); status('고른 종목의 자료가 있는 날이 없습니다', true);
-      return;
-    }
-    if (!running) status(d.first ? '처음 조건 · ' + d.days.length + '일 · ' + d.days[0].day + ' ~ ' + d.days[d.days.length - 1].day : '지금 조건으로 다시 계산 · ' + d.days.length + '일');
-    var sm = PC.summary(ls, 'total'), turn = have.reduce(function (s, l) { return s + l.v.turnover; }, 0), box = $('pdStats');
-    box.textContent = '';
-    ui.stat(box, 'lead', '기간 합계', ui.krw(sm.sum, true), (k === 'sim' ? '거래대금 대비 ' + (turn ? ui.bp(sm.sum / turn * 1e4) : '–') : '체결 1억 원당 ' + per(sm.sum, turn)), 'var(--s1)');
-    ui.stat(box, '', '하루 평균', ui.krw(sm.mean, true), sm.days + '일');
-    ui.stat(box, '', '번 날', sm.win + ' / ' + sm.days + '일', '');
-    ui.stat(box, '', '가장 나빴던 날', ui.krw(sm.worst.v, true), sm.worst.day);
-    ui.stat(box, '', '가장 좋았던 날', ui.krw(sm.best.v, true), sm.best.day);
-    ui.stat(box, '', '거래대금 합계', ui.krw(turn, false), '하루 평균 ' + ui.krw(turn / sm.days, false));
-    var second = k === 'sim' ? PC.summary(ls, 'real') : PC.summary(ls, 'solo');
-    $('pdKey1').textContent = k === 'sim' ? '합계 누적' : '교차 헷지 누적';
-    $('pdKey2').textContent = k === 'sim' ? '확정 손익 누적' : '헷지 없이 그대로 누적';
-    chart($('pdChart'), have.map(function (l) { return l.day; }), [
-      { name: $('pdKey1').textContent, color: 'var(--s1)', values: sm.cum },
-      { name: $('pdKey2').textContent, color: 'var(--s2)', values: second.cum }]);
-    var body, cum = 0;
-    if (k === 'sim') {
-      body = ui.head($('pdDays'), ['날짜', '매수 · 매도 체결', '거래대금', '확정', '평가', '해외선물 수수료', '헷지 호가 비용', '그날 합계', '거래대금 대비', '누적']);
-      ls.forEach(function (l) {
-        var v = l.v, row = body.insertRow();
-        if (!v) { ui.cells(row, [l.day, '그날 자료 없음']); row.cells[1].colSpan = 9; return; }
-        cum += v.total;
-        ui.cells(row, [l.day, ui.cnt(v.buys) + ' · ' + ui.cnt(v.sells), ui.krw(v.turnover, false), ui.krw(v.real, true), ui.krw(v.unreal, true), ui.krw(v.fee, true),
-          ui.krw(v.spread, true), ui.krw(v.total, true), v.turnover ? ui.bp(v.total / v.turnover * 1e4) : '–', ui.krw(cum, true)]);
+    $('pdTitle').textContent = v.title || t.name;
+    $('pdCond').textContent = v.desc || '';
+    var box = $('pdStats'); box.textContent = '';
+    (v.cards || []).forEach(function (c, i) { ui.stat(box, i ? '' : 'lead', c[0], c[1], c[2], c[3]); });
+    var fig = $('pdFig');
+    fig.hidden = !v.chart;
+    if (v.chart) {
+      var cfg = v.chart, series = cfg.series.map(function (s, i) {
+        var run = 0, vals = s.values.map(function (x) { if (!cfg.cum) return x; run += x || 0; return run; });
+        return { name: s.name, color: i ? 'var(--s2)' : 'var(--s1)', values: vals };
       });
-    } else {
-      body = ui.head($('pdDays'), ['날짜', '체결', '거래대금', '호가 수익', '반대쪽 맞추기', '맞추기 전 변동', '맞출 때 비용', '맞춘 뒤 변동', '그날 합계', '체결 1억 원당', '누적', '헷지 없이 그대로', '체결 종목 순잔고']);
-      ls.forEach(function (l) {
-        var v = l.v, row = body.insertRow();
-        if (!v) { ui.cells(row, [l.day, '그날 자료 없음']); row.cells[1].colSpan = 12; return; }
-        cum += v.total;
-        ui.cells(row, [l.day, ui.cnt(v.n) + '회' + (v.queue ? '' : ' · 닿으면 전량'), ui.krw(v.turnover, false), ui.krw(v.edge, true), ui.krw(v.flat, true), ui.krw(v.pre, true),
-          ui.krw(v.cost, true), ui.krw(v.post, true), ui.krw(v.total, true), per(v.total, v.turnover), ui.krw(cum, true), ui.krw(v.solo, true), qty(v.netA)]);
-      });
+      $('pdKey1').textContent = series[0].name; $('pdKey2').textContent = series[1] ? series[1].name : '';
+      $('pdKey2').parentNode.hidden = !series[1];
+      chart($('pdChart'), cfg.days, series, cfg.cum || !cfg.fmt ? null : cfg.fmt);
     }
+    $('pdTableCap').textContent = v.table ? v.table.cap : '';
+    if (v.table) {
+      var body = ui.head($('pdDays'), v.table.head), w = v.table.head.length;
+      v.table.rows.forEach(function (r) { var row = body.insertRow(); ui.cells(row, r); if (r.length < w && row.cells.length) row.cells[row.cells.length - 1].colSpan = w - r.length + 1; });
+    } else $('pdDays').textContent = '';
     var notes = $('pdNotes'); notes.textContent = '';
-    [k === 'sim' ? '날마다 0 에서 시작합니다(그날 잔량은 그날 끝 rNAV 로 평가 — 하루 탭의 합계와 같은 값). 날을 넘겨 잔고를 들고 가지 않습니다.'
-      : '날마다 0 에서 시작합니다(하루 탭과 같은 값). 날을 넘겨 쌓이는 잔고 · 설정/환매 묶음은 학습 탭의 ETF 교차 헷지 주제에서 봅니다.',
-    '체결은 실제 기록이 아니라 가정입니다(하루 탭과 같은 규칙).',
-    k === 'sim' && $('pdEtf').value === 'ALL' ? '지수형 종목 합 — 그날 자료가 있는 지수형 종목을 모두 더한 값입니다(날마다 종목 수가 다를 수 있음). TIME 액티브 2종목은 빼고, 종목으로 골라 따로 봅니다.' : null,
-    k === 'sim' && have.some(function (l) { return l.v.rec; }) ? '※ 이 종목은 지수를 그대로 따르지 않아 앱 rNAV 기록을 호가 중심으로 씁니다. 기록이 시장가와 벌어진 날은 우리 호가가 시장을 넘어서 체결이 몰려 하루 금액이 수십억으로 튑니다 — 손익 크기를 그대로 믿지 마세요.' : null,
-    d.skipped && d.skipped.length ? '계산하지 못한 날 — ' + d.skipped.join(' · ') : null].forEach(function (t) { if (t) notes.appendChild(ui.el('li', null, t)); });
+    (v.notes || []).forEach(function (s) { if (s) notes.appendChild(ui.el('li', null, s)); });
+    if (!running && t.learn && !learn.res) status('학습 주제는 학습 비밀번호로 엽니다', false);
   }
-  function chart(host, days, series) {
-    var N = days.length, tip = host.querySelector('.tip') || ui.el('div', 'tip num');
-    var W = Math.max(280, host.clientWidth), H = 280, wide = W >= 600, m = { l: 58, r: wide ? 150 : 14, t: 16, b: 26 }, pw = W - m.l - m.r, ph = H - m.t - m.b, lo = 0, hi = 0, h = [];
-    series.forEach(function (s) { s.values.forEach(function (v) { if (v < lo) lo = v; if (v > hi) hi = v; }); });
-    if (hi === lo) hi = lo + 1;
+  function chart(host, days, series, fmt) {
+    var N = days.length, tip = host.querySelector('.tip') || ui.el('div', 'tip num'), f = fmt || function (v) { return ui.krw(v, true); }, fa = fmt || ui.axis;
+    if (!N) { host.textContent = ''; return; }
+    var W = Math.max(280, host.clientWidth), H = 280, wide = W >= 600, m = { l: 62, r: wide ? 150 : 14, t: 16, b: 26 }, pw = W - m.l - m.r, ph = H - m.t - m.b, lo = Infinity, hi = -Infinity, h = [];
+    series.forEach(function (s) { s.values.forEach(function (v) { if (v == null) return; if (v < lo) lo = v; if (v > hi) hi = v; }); });
+    if (!isFinite(lo)) { host.textContent = ''; return; }
+    if (!fmt) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+    if (hi === lo) { hi = lo + (Math.abs(lo) || 1) * 0.1; lo = lo - (Math.abs(lo) || 1) * 0.1; }
     var ticks = ui.niceTicks(lo, hi, 4);
     lo = Math.min(lo, ticks[0]); hi = Math.max(hi, ticks[ticks.length - 1]);
     var X = function (i) { return m.l + (N > 1 ? i / (N - 1) : 0.5) * pw; }, Y = function (v) { return m.t + (hi - v) / (hi - lo) * ph; };
@@ -2810,30 +3806,29 @@ tr.gap td { color: var(--muted); text-align: center; }
     ticks.forEach(function (v) {
       var y = Y(v).toFixed(1);
       h.push('<line x1="' + m.l + '" x2="' + (m.l + pw) + '" y1="' + y + '" y2="' + y + '" stroke="' + (v === 0 ? 'var(--muted)' : 'var(--grid)') + '" stroke-width="1"/>');
-      h.push('<text x="' + (m.l - 8) + '" y="' + (Y(v) + 3.5).toFixed(1) + '" text-anchor="end" fill="var(--muted)">' + ui.axis(v) + '</text>');
+      h.push('<text x="' + (m.l - 8) + '" y="' + (Y(v) + 3.5).toFixed(1) + '" text-anchor="end" fill="var(--muted)">' + fa(v) + '</text>');
     });
     var every = Math.max(1, Math.ceil(N / Math.max(1, Math.floor(pw / 46))));
     days.forEach(function (d, i) {
       if (i % every && i !== N - 1) return;
-      h.push('<text x="' + X(i).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" fill="var(--muted)">' + d.slice(5) + '</text>');
+      h.push('<text x="' + X(i).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" fill="var(--muted)">' + (N > 60 ? d.slice(2, 7) : d.slice(5)) + '</text>');
     });
     series.forEach(function (s) {
-      var path = s.values.map(function (v, i) { return (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); }).join('');
+      var path = '', pen = false;
+      s.values.forEach(function (v, i) { if (v == null) { pen = false; return; } path += (pen ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); pen = true; });
       h.push('<path d="' + path + '" fill="none" stroke="' + s.color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>');
-      s.values.forEach(function (v, i) { h.push('<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="3" fill="' + s.color + '" stroke="var(--surface)" stroke-width="1.5"/>'); });
+      if (N <= 60) s.values.forEach(function (v, i) { if (v != null) h.push('<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="3" fill="' + s.color + '" stroke="var(--surface)" stroke-width="1.5"/>'); });
     });
-    var ends = series.map(function (s) { var y = Y(s.values[N - 1]); return { s: s, y: y, ly: y }; });
-    if (wide && ends.length === 2 && Math.abs(ends[0].ly - ends[1].ly) < 32) {
-      var mid = (ends[0].ly + ends[1].ly) / 2, up = ends[0].ly <= ends[1].ly ? 0 : 1;
-      ends[up].ly = mid - 16; ends[1 - up].ly = mid + 16;
+    if (wide) {
+      var ends = series.map(function (s) { var v = s.values[N - 1]; return v == null ? null : { s: s, v: v, y: Y(v), ly: Y(v) }; }).filter(Boolean);
+      if (ends.length === 2 && Math.abs(ends[0].ly - ends[1].ly) < 32) { var mid = (ends[0].ly + ends[1].ly) / 2, up = ends[0].ly <= ends[1].ly ? 0 : 1; ends[up].ly = mid - 16; ends[1 - up].ly = mid + 16; }
+      ends.forEach(function (e) {
+        var cx = X(N - 1);
+        e.ly = Math.max(m.t + 10, Math.min(m.t + ph - 12, e.ly));
+        h.push('<text x="' + (cx + 13).toFixed(1) + '" y="' + (e.ly - 2).toFixed(1) + '" fill="var(--ink-2)" font-size="11.5">' + e.s.name + '</text>');
+        h.push('<text x="' + (cx + 13).toFixed(1) + '" y="' + (e.ly + 12).toFixed(1) + '" fill="var(--ink)" font-size="12" font-weight="600">' + f(e.v) + '</text>');
+      });
     }
-    ends.forEach(function (e) {
-      if (!wide) return;
-      var cx = X(N - 1);
-      e.ly = Math.max(m.t + 10, Math.min(m.t + ph - 12, e.ly));
-      h.push('<text x="' + (cx + 13).toFixed(1) + '" y="' + (e.ly - 2).toFixed(1) + '" fill="var(--ink-2)" font-size="11.5">' + e.s.name + '</text>');
-      h.push('<text x="' + (cx + 13).toFixed(1) + '" y="' + (e.ly + 12).toFixed(1) + '" fill="var(--ink)" font-size="12" font-weight="600">' + ui.krw(e.s.values[N - 1], true) + '</text>');
-    });
     h.push('<g class="hov" visibility="hidden"><line class="cx" y1="' + m.t + '" y2="' + (m.t + ph) + '" stroke="var(--muted)" stroke-width="1"/></g></svg>');
     host.innerHTML = h.join('');
     tip.hidden = true; host.appendChild(tip);
@@ -2843,11 +3838,11 @@ tr.gap td { color: var(--muted); text-align: center; }
       host._i = i;
       g.setAttribute('visibility', 'visible'); ln.setAttribute('x1', x); ln.setAttribute('x2', x);
       tip.textContent = '';
-      tip.appendChild(ui.el('div', 't', days[i] + ' 까지'));
+      tip.appendChild(ui.el('div', 't', days[i]));
       series.forEach(function (s) {
         var r = ui.el('div', 'r'), key = ui.el('span', 'key');
         key.style.setProperty('--c', s.color);
-        r.appendChild(key); r.appendChild(ui.el('b', null, ui.krw(s.values[i], true))); r.appendChild(ui.el('span', 'n', s.name));
+        r.appendChild(key); r.appendChild(ui.el('b', null, s.values[i] == null ? '–' : f(s.values[i]))); r.appendChild(ui.el('span', 'n', s.name));
         tip.appendChild(r);
       });
       tip.hidden = false;
@@ -2869,9 +3864,10 @@ tr.gap td { color: var(--muted); text-align: center; }
   function stop() { if (running) { seq++; running = false; $('pdRecalc').textContent = '지금 조건으로 다시 계산'; } }
   async function recalc() {
     if (running) { stop(); status('다시 계산을 멈췄습니다'); return; }
-    var git = env.git();
+    var git = env.git(), k = topic().key;
     if (!git) { status('깃 연결 필요 · 시뮬레이터 탭', true); return; }
-    var k = kind(), cond = k === 'sim' ? env.simCond() : env.crossCond(), my = ++seq;
+    if (k !== 'sim' && k !== 'cross') return;
+    var cond = k === 'sim' ? env.simCond() : env.crossCond(), my = ++seq;
     var groups = env.groups().filter(function (g) { return DATE.test(g.label); }).slice().sort(function (a, b) { return a.label < b.label ? -1 : 1; });
     if (!groups.length) { status('깃에 날짜별 자료가 없습니다', true); return; }
     var out = { kind: k, cond: cond, days: [], skipped: [], made: '' };
@@ -2899,21 +3895,21 @@ tr.gap td { color: var(--muted); text-align: center; }
           out.days.push(item);
           out.days.sort(function (a, b) { return a.day < b.day ? -1 : 1; });
           mine[k] = out;
-          if (kind() === k) { fillPick(); draw(); }
+          if (topic().key === k) { fillPicks(true); fillDays(); draw(); }
           await new Promise(function (res) { setTimeout(res, 0); });   
         }
       }
       out.made = new Date().toLocaleTimeString('ko-KR', { hour12: false, timeZone: 'Asia/Seoul' });
       running = false; $('pdRecalc').textContent = '지금 조건으로 다시 계산';
-      if (kind() === k) { fillPick(); draw(); }
-      status('지금 조건으로 다시 계산 끝 · ' + out.days.length + '일' + (out.skipped.length ? ' · 못 한 날 ' + out.skipped.length : ''));
+      if (topic().key === k) { fillPicks(true); fillDays(); draw(); }
+      status('지금 조건으로 다시 계산 끝 · ' + out.days.length + '일' + (out.skipped.length ? ' · 못 한 날 ' + out.skipped.join(' · ') : ''));
     } catch (err) {
       if (my !== seq) return;
       running = false; $('pdRecalc').textContent = '지금 조건으로 다시 계산';
       status(err.message, true);
     }
   }
-  root.PeriodView = { mount: mount, show: show, draw: draw, stop: stop };
+  root.PeriodView = { mount: mount, show: show, draw: draw, stop: stop, lock: lock, TOPICS: TOPICS };
 })(window);
 </script>
 <script>
@@ -3672,7 +4668,7 @@ tr.gap td { color: var(--muted); text-align: center; }
   var TABS = { sim: ['tabSim', 'viewSim'], cross: ['tabCross', 'viewCross'], period: ['tabPeriod', 'viewPeriod'], tilt: ['tabTilt', 'viewTilt'], learn: ['tabLearn', 'viewLearn'] };
   function showTab(name) {
     Object.keys(TABS).forEach(function (k) { $(TABS[k][0]).setAttribute('aria-selected', k === name ? 'true' : 'false'); $(TABS[k][1]).hidden = k !== name; });
-    lnLock(); TiltView.lock();
+    lnLock(); TiltView.lock(); PeriodView.lock();
     if (name !== 'sim') rpStop();
     if (name === 'learn') $('lnPass').focus(); else if (name === 'tilt') $('tlPass').focus(); else if (name === 'cross') CrossView.show();
     else if (name === 'period') PeriodView.show(); else if (last) { draw(); rpDraw(); }
