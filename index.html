@@ -151,8 +151,6 @@ tr.pick td:last-child { box-shadow: 8px 0 0 var(--pick); }
 tr.sum td { border-top: 1px solid var(--rule); border-bottom: 0; font-weight: 600; }
 tr.sep td { border-top: 1px solid var(--rule); }
 tr.oos td { background: var(--pick); }
-.scroll { max-height: 348px; overflow: auto; }
-.scroll thead th { position: sticky; top: 0; background: var(--surface); }
 .btn {
   font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 5px;
   padding: 6px 12px; cursor: pointer; white-space: nowrap;
@@ -334,7 +332,7 @@ tr.gap td { color: var(--muted); text-align: center; }
   </section>
   <section class="panel">
     <h2 id="fillsTitle">체결 내역</h2>
-    <div class="scroll" style="overflow-x:auto"><table id="fills"></table></div>
+    <div class="tscroll"><table id="fills"></table></div>
   </section>
   <section class="panel">
     <h2>기준</h2>
@@ -475,11 +473,11 @@ tr.gap td { color: var(--muted); text-align: center; }
       </section>
       <section class="panel">
         <h2 id="tlMonthsTitle">월별</h2>
-        <div class="tscroll scroll"><table id="tlMonths"></table></div>
+        <div class="tscroll"><table id="tlMonths"></table></div>
       </section>
       <section class="panel">
         <h2 id="tlDaysTitle">날짜별</h2>
-        <div class="tscroll scroll"><table id="tlDays"></table></div>
+        <div class="tscroll"><table id="tlDays"></table></div>
       </section>
       <p class="cap num" id="tlFoot"></p>
       <ul class="notes" id="tlNotes"></ul>
@@ -2402,12 +2400,12 @@ tr.gap td { color: var(--muted); text-align: center; }
         '※ 규칙(12시 · 구성종목 − 지수의 부호)은 연구 기간 자료를 보고 고른 것이라 연구 기간 숫자는 좋게 나오기 마련입니다. 규칙이 정말 맞는지는 연구 뒤 숫자로 봅니다.'],
       table: { head: ['종목', '기간', '일수', '맞은 날', '비용 빼고', '비용 넣고', '하루 평균 · 비용 넣고', '미헷지 → 장 막판 헷지 · 비용 넣고'], rows: rows } };
   }
-  var ui = null, gitOf = null, pass = null, data = null, seq = 0;
+  var ui = null, gitOf = null, pass = null, data = null, seq = 0, passSink = null;
   function $(id) { return ui.$(id); }
   function opt(sel, text, value, picked) { var o = ui.el('option', null, text); o.value = value; o.selected = !!picked; sel.appendChild(o); }
   function status(text, err) { var s = $('tlStatus'); s.textContent = text; s.classList.toggle('err', !!err); }
-  function mount(u, gitGetter) {
-    ui = u; gitOf = gitGetter;
+  function mount(u, gitGetter, sink) {
+    ui = u; gitOf = gitGetter; passSink = sink || null;
     HOURS.forEach(function (h) { opt($('tlHour'), hourName(h), h, h === DEF.hour); });
     LOTS.forEach(function (n) { opt($('tlN'), n + '계약', n, n === DEF.n); });
     THS.forEach(function (t) { opt($('tlTh'), t[1], t[0], t[0] === DEF.th); });
@@ -2442,9 +2440,10 @@ tr.gap td { color: var(--muted); text-align: center; }
       var got = JSON.parse(await root.Seal.open(JSON.parse(text), key));
       if (mine !== seq) return;
       showData(got);
+      if (passSink) passSink(key);
     } catch (err) {
       if (mine !== seq) return;
-      if (/비밀번호/.test(err.message)) { pass = null; $('tlPass').value = ''; }
+      if (/비밀번호/.test(err.message)) { pass = null; $('tlPass').value = ''; if (passSink) passSink(null); }
       status(err.message, true);
     }
   }
@@ -2602,8 +2601,9 @@ tr.gap td { color: var(--muted); text-align: center; }
       at(Math.max(0, Math.min(N - 1, host._i + s * (ev.shiftKey ? 20 : 1))));
     };
   }
+  function unlock(p) { if (!p || !ui) return; pass = p; load(); }
   var api = { PATH: PATH, FEE_USD: FEE_USD, COST_TICKS: COST_TICKS, HOURS: HOURS, check: check, compute: compute, lesson: lesson, kstOf: kstOf, hourName: hourName, summerName: summerName,
-    mount: mount, lock: lock, showData: showData, draw: draw };
+    mount: mount, lock: lock, unlock: unlock, showData: showData, draw: draw };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TiltView = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
@@ -3487,15 +3487,17 @@ tr.gap td { color: var(--muted); text-align: center; }
       try { tilt = TV.check(await open(TV.PATH)); } catch (err) { tilt = null; }
       if (my !== learnSeq) return;
       learn.res = res; learn.days = days; learn.tilt = tilt; learn.cache = {};
+      if (env.onPass) env.onPass(pass);
       $('pdPassCtl').hidden = true; $('pdOpen').hidden = true;
       status('학습 ' + res.days.length + '일 · ' + res.days[0] + ' ~ ' + res.days[res.days.length - 1] + (tilt ? '' : ' · TIME 덜/더 헷지 자료 없음'));
       fillPicks(); draw();
     } catch (err) {
       if (my !== learnSeq) return;
-      if (/비밀번호/.test(err.message)) { learn.pass = null; $('pdPass').value = ''; }
+      if (/비밀번호/.test(err.message)) { learn.pass = null; $('pdPass').value = ''; if (env.onPass) env.onPass(null); }
       status(err.message, true);
     }
   }
+  function unlock(p) { if (!p || !ui || learn.res) return; learn.pass = p; loadLearn(); }
   function combined(list) {
     var key = list.join(',');
     if (!learn.cache[key]) learn.cache[key] = LC.combine(list.map(function (d) { return learn.days[d]; }));
@@ -3917,7 +3919,7 @@ tr.gap td { color: var(--muted); text-align: center; }
       status(err.message, true);
     }
   }
-  root.PeriodView = { mount: mount, show: show, draw: draw, stop: stop, lock: lock, TOPICS: TOPICS };
+  root.PeriodView = { mount: mount, show: show, draw: draw, stop: stop, lock: lock, unlock: unlock, TOPICS: TOPICS };
 })(window);
 </script>
 <script>
@@ -4601,10 +4603,12 @@ tr.gap td { color: var(--muted); text-align: center; }
     }, 120);
   });
   var ui = { $: $, el: el, krw: krw, bp: bp, cnt: cnt, clock: clock, head: head, cells: cells, stat: stat, niceTicks: niceTicks, lineChart: lineChart, px: px, axis: axis };
+  var pagePass = null;
+  function passSink(p) { pagePass = p || null; }
   CrossView.mount(ui, function () { return DS; });
-  TiltView.mount(ui, function () { return git; });
+  TiltView.mount(ui, function () { return git; }, passSink);
   PeriodView.mount(ui, { git: function () { return git; }, groups: function () { return gitGroups; }, simCond: simCond, crossCond: CrossView.cond,
-    simText: simText, crossText: CrossView.condText });
+    simText: simText, crossText: CrossView.condText, onPass: passSink });
   var learn = { pass: null, res: null, st: null, tilt: null, timer: 0, seq: 0 };
   function lnStatus(text, err) { var s = $('lnStatus'); s.textContent = text; s.classList.toggle('err', !!err); }
   function lnLock() {
@@ -4642,6 +4646,7 @@ tr.gap td { color: var(--muted); text-align: center; }
       }
       if (mine !== learn.seq) return;
       learn.res = res; learn.st = st; learn.tilt = tilt;
+      passSink(pass);
       $('lnPassCtl').hidden = true; $('lnOpen').hidden = true; $('lnRefresh').hidden = false;
       var running = !!st && st.state === 'running', parts = [];
       if (running) parts.push('학습 중 · 묶음 ' + st.done + ' / ' + st.total + ' · 시작 ' + st.started);
@@ -4660,7 +4665,7 @@ tr.gap td { color: var(--muted); text-align: center; }
       if (running) learn.timer = setTimeout(lnLoad, 60000);
     } catch (err) {
       if (mine !== learn.seq) return;
-      if (/비밀번호/.test(err.message)) { learn.pass = null; $('lnPass').value = ''; }
+      if (/비밀번호/.test(err.message)) { learn.pass = null; $('lnPass').value = ''; passSink(null); }
       lnStatus(err.message, true);
     }
   }
@@ -4676,10 +4681,14 @@ tr.gap td { color: var(--muted); text-align: center; }
   var TABS = { sim: ['tabSim', 'viewSim'], cross: ['tabCross', 'viewCross'], period: ['tabPeriod', 'viewPeriod'], tilt: ['tabTilt', 'viewTilt'], learn: ['tabLearn', 'viewLearn'] };
   function showTab(name) {
     Object.keys(TABS).forEach(function (k) { $(TABS[k][0]).setAttribute('aria-selected', k === name ? 'true' : 'false'); $(TABS[k][1]).hidden = k !== name; });
-    lnLock(); TiltView.lock(); PeriodView.lock();
+    lnLock(); TiltView.lock();
+    if (!pagePass) PeriodView.lock();   
     if (name !== 'sim') rpStop();
-    if (name === 'learn') $('lnPass').focus(); else if (name === 'tilt') $('tlPass').focus(); else if (name === 'cross') CrossView.show();
-    else if (name === 'period') PeriodView.show(); else if (last) { draw(); rpDraw(); }
+    if (name === 'learn') { if (pagePass) { learn.pass = pagePass; lnLoad(); } else $('lnPass').focus(); }
+    else if (name === 'tilt') { if (pagePass) TiltView.unlock(pagePass); else $('tlPass').focus(); }
+    else if (name === 'cross') CrossView.show();
+    else if (name === 'period') { PeriodView.show(); if (pagePass) PeriodView.unlock(pagePass); }
+    else if (last) { draw(); rpDraw(); }
   }
   Object.keys(TABS).forEach(function (k) { $(TABS[k][0]).addEventListener('click', function () { showTab(k); }); });
   var sample = $('tickdata').textContent.trim();
