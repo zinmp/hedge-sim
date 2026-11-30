@@ -203,6 +203,7 @@ tr.gap td { color: var(--muted); text-align: center; }
   <nav class="tabs" role="tablist" aria-label="화면">
     <button type="button" role="tab" id="tabSim" aria-selected="true">시뮬레이터</button>
     <button type="button" role="tab" id="tabCross" aria-selected="false">ETF 교차 헷지</button>
+    <button type="button" role="tab" id="tabPeriod" aria-selected="false">기간 누적</button>
     <button type="button" role="tab" id="tabTilt" aria-selected="false">TIME 덜/더 헷지</button>
     <button type="button" role="tab" id="tabLearn" aria-selected="false">학습</button>
   </nav>
@@ -405,6 +406,33 @@ tr.gap td { color: var(--muted); text-align: center; }
       <section class="panel">
         <h2>기준</h2>
         <ul class="basis" id="xBasisList"></ul>
+      </section>
+    </div>
+  </div>
+  <div class="main" id="viewPeriod" hidden>
+    <form class="load" id="pdForm" aria-label="기간 누적">
+      <label>보기 <select id="pdKind"></select></label>
+      <label>종목 <select id="pdEtf"></select></label>
+      <label id="pdBCtl" hidden>맞추는 종목 <select id="pdB"></select></label>
+      <button type="button" class="btn" id="pdRecalc">지금 조건으로 다시 계산</button>
+      <button type="button" class="btn" id="pdBase" hidden>처음 조건 값으로</button>
+      <span class="meta num" id="pdStatus" role="status" aria-live="polite"></span>
+    </form>
+    <div class="main" id="pdBody" hidden>
+      <section class="panel">
+        <h2 id="pdTitle">기간 누적</h2>
+        <p class="cap" id="pdCond"></p>
+        <div class="stats" id="pdStats"></div>
+        <div class="legend">
+          <span class="item"><span class="key" style="--c: var(--s1)"></span><span id="pdKey1">합계 누적</span></span>
+          <span class="item"><span class="key" style="--c: var(--s2)"></span><span id="pdKey2">확정 손익 누적</span></span>
+        </div>
+        <div class="chart" id="pdChart" tabindex="0" role="img" aria-label="날짜별 누적 손익 선 차트"></div>
+      </section>
+      <section class="panel">
+        <h2>날짜별</h2>
+        <div class="tscroll"><table id="pdDays"></table></div>
+        <ul class="notes" id="pdNotes"></ul>
       </section>
     </div>
   </div>
@@ -2203,7 +2231,14 @@ tr.gap td { color: var(--muted); text-align: center; }
     item('1CU', A.name + ' ' + ui.cnt(X.CU[A.code] || 0) + '좌 · ' + B.name + ' ' + ui.cnt(X.CU[B.code] || 0) + '좌(PDF 설정현금액 ÷ 전일 NAV)');
     item('비용', '수수료 · 세금 · 설정/환매 비용 제외');
   }
-  root.CrossView = { mount: mount, show: show, draw: draw };
+  function condText(c) {
+    var basis = BASES.filter(function (b) { return b[0] === c.basis; })[0];
+    return '호가 기준 ' + (basis ? basis[1] : c.basis) + ' · 호가 간격 매수 ' + c.distB + ' · 매도 ' + c.distA + 'bp · 체결 ' +
+      (c.fill === 1 ? '줄 위치 · 호가 잔량(' + QNAMES[X.QPOS.indexOf(c.qpos)] + ' — 체결 건별 자료가 있는 날만, 없으면 닿으면 전량)' : '닿으면 전량') +
+      ' · 하루 체결 ' + amtName(c.amount) + ' · 반대쪽 맞추기 ' + FLATS[c.flat] + (c.flat === 2 ? ' ' + c.flatWait + '초' : '') +
+      ' · 맞추는 시각 ' + ui.clock(c.tHedge) + ' ' + MODES[c.mode].split(' · ')[0] + (c.mode === 1 ? ' ' + (c.wait < 60 ? c.wait + '초' : (c.wait / 60) + '분') : '');
+  }
+  root.CrossView = { mount: mount, show: show, draw: draw, cond: function () { return cond({}); }, condText: condText };
 })(window);
 </script>
 <script>
@@ -2565,9 +2600,326 @@ tr.gap td { color: var(--muted); text-align: center; }
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
 <script>
+(function (root) {
+  'use strict';
+  var node = typeof module !== 'undefined' && module.exports;
+  var S = node ? require('./sim.js') : root.HedgeSim;
+  var X = node ? require('./pair.js') : root.EtfPair;
+  var SIM0 = { basis: 'm', dist: 0, lagQ: 0, lagF: 3, lagU: 3, adjBp: 0, ratioF: 100, ratioU: 100, tClose: 22500, hmode: 0, wait: 10 };
+  var CROSS0 = { basis: 'm', dist: 0, distB: 0, distA: 0, lagQ: 0, fill: 1, qpos: 0.5, flat: 1, flatWait: 30, amount: 3e9, tHedge: 21600, mode: 0, wait: 60 };
+  function r0(v) { return Math.round(v); }
+  function simDay(ds, c) {
+    var cache = {};
+    return ds.etf.map(function (e) {
+      var cur = S.paramsOf(ds, e, c, cache), r = S.simulate(e.s, ds.fut[e.fut].s, ds.usd.s, cur.p), x = r.end, st = r.stats;
+      return { code: e.code, name: e.name, fut: e.fut, rec: !!cur.rec, n: st.n, buys: r0(st.buys), sells: r0(st.sells), turnover: r0(st.turnover),
+        total: r0(x.total), real: r0(x.realized), unreal: r0(x.unreal), fee: r0(-x.fee), spread: r0(st.spread), ctrF: st.ctrF, ctrU: st.ctrU,
+        mkt: e.mktAmt ? r0(e.mktAmt) : null };
+    });
+  }
+  function crossDay(ds, c) {
+    var cache = {}, fillsOf = {}, out = [];
+    ds.etf.filter(function (e) { return !e.needRec; }).forEach(function (A) {
+      X.partners(ds, A).forEach(function (B) {
+        var r = X.simulate(ds, A, B, c, cache, fillsOf), P = r.parts;
+        out.push({ a: A.code, b: B.code, queue: !!r.queue, n: r.n, buys: r0(r.buys), sells: r0(r.sells), turnover: r0(r.turnover), total: r0(r.total),
+          edge: r0(P.edge), flat: r0(P.flat), pre: r0(P.pre), cost: r0(P.cost), post: r0(P.post), solo: r0(r.solo), hedgeAmt: r0(r.hedgeAmt),
+          netA: r0(r.netA), posB: r0(r.posB) });
+      });
+    });
+    return out;
+  }
+  function dayOf(ds, simCond, crossCond) {
+    var names = {};
+    ds.etf.forEach(function (e) { names[e.code] = e.name; });
+    return { sim: simDay(ds, simCond || SIM0), cross: crossDay(ds, crossCond || CROSS0), names: names };
+  }
+  var SIM_KEYS = ['n', 'buys', 'sells', 'turnover', 'total', 'real', 'unreal', 'fee', 'spread', 'ctrF', 'ctrU'];
+  function simLine(rows, code) {
+    if (code !== 'ALL') return rows.filter(function (r) { return r.code === code; })[0] || null;
+    var use = rows.filter(function (r) { return !r.rec; });
+    if (!use.length) return null;
+    var o = { code: 'ALL', name: '지수형 종목 합', mkt: 0, count: use.length };
+    SIM_KEYS.forEach(function (k) { o[k] = 0; });
+    use.forEach(function (r) { SIM_KEYS.forEach(function (k) { o[k] += r[k]; }); o.mkt += r.mkt || 0; });
+    return o;
+  }
+  function crossLine(rows, a, b) { return rows.filter(function (r) { return r.a === a && r.b === b; })[0] || null; }
+  function summary(lines, key) {
+    var have = lines.filter(function (l) { return l.v; }), sum = 0, cum = [], worst = null, best = null, win = 0;
+    have.forEach(function (l) {
+      var v = l.v[key];
+      sum += v; cum.push(sum);
+      if (v > 0) win++;
+      if (!worst || v < worst.v) worst = { day: l.day, v: v };
+      if (!best || v > best.v) best = { day: l.day, v: v };
+    });
+    return { days: have.length, sum: sum, mean: have.length ? sum / have.length : 0, win: win, worst: worst, best: best, cum: cum };
+  }
+  var api = { SIM0: SIM0, CROSS0: CROSS0, simDay: simDay, crossDay: crossDay, dayOf: dayOf, simLine: simLine, crossLine: crossLine, summary: summary };
+  if (node) module.exports = api; else root.PeriodCore = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+(function (root) {
+  'use strict';
+  var PC = root.PeriodCore, L = root.TickZip, G = root.TickGit;
+  var PATH = 'learn/period.json', DATE = /^\d{4}-\d{2}-\d{2}$/;
+  var ui = null, env = null, base = null, mine = { sim: null, cross: null }, seq = 0, running = false, loadSeq = 0;
+  function $(id) { return ui.$(id); }
+  function opt(sel, text, value, picked) { var o = ui.el('option', null, text); o.value = value; o.selected = !!picked; sel.appendChild(o); }
+  function status(text, err) { var s = $('pdStatus'); s.textContent = text; s.classList.toggle('err', !!err); }
+  function kind() { return $('pdKind').value; }
+  function per(v, turnover) { return turnover ? (v < 0 ? '−' : '+') + ui.cnt(Math.abs(v / turnover * 1e8)) + '원' : '–'; }
+  function qty(n) { return (n < 0 ? '−' : '') + ui.cnt(Math.abs(n)) + '주'; }
+  function doc() { return mine[kind()] || (base ? { kind: kind(), cond: base.cond[kind()], days: base.days, made: base.made, first: true } : null); }
+  function mount(u, e) {
+    ui = u; env = e;
+    [['sim', '즉시 헷지(시뮬레이터)'], ['cross', 'ETF 교차 헷지']].forEach(function (k, i) { opt($('pdKind'), k[1], k[0], i === 0); });
+    $('pdKind').addEventListener('change', function () { fillPick(); draw(); });
+    $('pdEtf').addEventListener('change', function () { if (kind() === 'cross') fillB(); draw(); });
+    $('pdB').addEventListener('change', draw);
+    $('pdRecalc').addEventListener('click', recalc);
+    $('pdBase').addEventListener('click', function () { stop(); mine[kind()] = null; fillPick(); draw(); });
+  }
+  async function show() {
+    var git = env.git();
+    if (!git) { status('깃 연결 필요 · 시뮬레이터 탭', true); $('pdBody').hidden = true; return; }
+    if (base) { fillPick(); draw(); return; }
+    var my = ++loadSeq;
+    status('기간 누적 읽는 중');
+    try {
+      var text = await G.fetchText(git, PATH);
+      if (my !== loadSeq) return;
+      if (!text) { status('미리 계산한 기간 누적이 아직 없습니다 — [지금 조건으로 다시 계산]으로 볼 수 있습니다', true); fillPick(); draw(); return; }
+      base = JSON.parse(text);
+      if (!base || !Array.isArray(base.days) || !base.cond) throw new Error('기간 누적 자료 모양이 다릅니다');
+      fillPick(); draw();
+    } catch (err) {
+      if (my === loadSeq) status(err.message, true);
+    }
+  }
+  function names(d) {
+    var nm = {};
+    d.days.forEach(function (x) { Object.keys(x.names || {}).forEach(function (c) { nm[c] = x.names[c]; }); });
+    return nm;
+  }
+  function fillPick() {
+    var d = doc(), sel = $('pdEtf'), keep = sel.value;
+    sel.textContent = '';
+    $('pdBCtl').hidden = kind() !== 'cross';
+    if (!d) return;
+    var nm = names(d), codes = [], seen = {};
+    if (kind() === 'sim') {
+      opt(sel, '지수형 종목 합(액티브 제외)', 'ALL', keep === 'ALL' || !keep);
+      d.days.forEach(function (x) { (x.sim || []).forEach(function (r) { if (!seen[r.code]) { seen[r.code] = 1; codes.push(r.code); } }); });
+    } else {
+      d.days.forEach(function (x) { (x.cross || []).forEach(function (r) { if (!seen[r.a]) { seen[r.a] = 1; codes.push(r.a); } }); });
+    }
+    codes.forEach(function (c) { opt(sel, (nm[c] || c) + ' (' + c + ')', c, c === keep); });
+    if (kind() === 'cross') {
+      if (!codes.some(function (c) { return c === keep; })) sel.value = codes.indexOf('133690') >= 0 ? '133690' : (codes[0] || '');
+      fillB();
+    }
+  }
+  function fillB() {
+    var d = doc(), sel = $('pdB'), keep = sel.value, a = $('pdEtf').value, nm = d ? names(d) : {}, list = [], seen = {};
+    sel.textContent = '';
+    if (!d) return;
+    d.days.forEach(function (x) { (x.cross || []).forEach(function (r) { if (r.a === a && !seen[r.b]) { seen[r.b] = 1; list.push(r.b); } }); });
+    list.forEach(function (c) { opt(sel, (nm[c] || c) + ' (' + c + ')', c, c === keep); });
+    if (!list.some(function (c) { return c === keep; })) {
+      var rise = list.filter(function (c) { return /RISE/.test(nm[c] || ''); })[0];
+      sel.value = rise || list[0] || '';
+    }
+  }
+  function lines(d) {
+    var k = kind(), a = $('pdEtf').value, b = $('pdB').value;
+    return d.days.filter(function (x) { return x[k]; }).map(function (x) {
+      return { day: x.day, v: k === 'sim' ? PC.simLine(x.sim, a || 'ALL') : PC.crossLine(x.cross, a, b) };
+    });
+  }
+  function draw() {
+    var d = doc();
+    $('pdBase').hidden = !mine[kind()];
+    if (!d || !d.days.length) { $('pdBody').hidden = true; return; }
+    $('pdBody').hidden = false;
+    var k = kind(), ls = lines(d), have = ls.filter(function (l) { return l.v; }), nm = names(d);
+    var who = k === 'sim' ? ($('pdEtf').value === 'ALL' ? '지수형 종목 합' : nm[$('pdEtf').value] || $('pdEtf').value)
+      : (nm[$('pdEtf').value] || $('pdEtf').value) + ' → ' + (nm[$('pdB').value] || $('pdB').value);
+    $('pdTitle').textContent = (k === 'sim' ? '즉시 헷지' : 'ETF 교차 헷지') + ' · ' + who + ' · ' + have.length + '일';
+    $('pdCond').textContent = (d.first ? '처음 조건(날마다 자동 계산 · ' + (d.made || '') + ')' : '다시 계산한 조건(' + (d.made || '') + ')') + ' — ' +
+      (k === 'sim' ? env.simText(d.cond) : env.crossText(d.cond));
+    if (!have.length) {
+      $('pdStats').textContent = ''; $('pdChart').textContent = '';
+      ui.head($('pdDays'), ['날짜']); status('고른 종목의 자료가 있는 날이 없습니다', true);
+      return;
+    }
+    if (!running) status(d.first ? '처음 조건 · ' + d.days.length + '일 · ' + d.days[0].day + ' ~ ' + d.days[d.days.length - 1].day : '지금 조건으로 다시 계산 · ' + d.days.length + '일');
+    var sm = PC.summary(ls, 'total'), turn = have.reduce(function (s, l) { return s + l.v.turnover; }, 0), box = $('pdStats');
+    box.textContent = '';
+    ui.stat(box, 'lead', '기간 합계', ui.krw(sm.sum, true), (k === 'sim' ? '거래대금 대비 ' + (turn ? ui.bp(sm.sum / turn * 1e4) : '–') : '체결 1억 원당 ' + per(sm.sum, turn)), 'var(--s1)');
+    ui.stat(box, '', '하루 평균', ui.krw(sm.mean, true), sm.days + '일');
+    ui.stat(box, '', '번 날', sm.win + ' / ' + sm.days + '일', '');
+    ui.stat(box, '', '가장 나빴던 날', ui.krw(sm.worst.v, true), sm.worst.day);
+    ui.stat(box, '', '가장 좋았던 날', ui.krw(sm.best.v, true), sm.best.day);
+    ui.stat(box, '', '거래대금 합계', ui.krw(turn, false), '하루 평균 ' + ui.krw(turn / sm.days, false));
+    var second = k === 'sim' ? PC.summary(ls, 'real') : PC.summary(ls, 'solo');
+    $('pdKey1').textContent = k === 'sim' ? '합계 누적' : '교차 헷지 누적';
+    $('pdKey2').textContent = k === 'sim' ? '확정 손익 누적' : '헷지 없이 그대로 누적';
+    chart($('pdChart'), have.map(function (l) { return l.day; }), [
+      { name: $('pdKey1').textContent, color: 'var(--s1)', values: sm.cum },
+      { name: $('pdKey2').textContent, color: 'var(--s2)', values: second.cum }]);
+    var body, cum = 0;
+    if (k === 'sim') {
+      body = ui.head($('pdDays'), ['날짜', '매수 · 매도 체결', '거래대금', '확정', '평가', '해외선물 수수료', '헷지 호가 비용', '그날 합계', '거래대금 대비', '누적']);
+      ls.forEach(function (l) {
+        var v = l.v, row = body.insertRow();
+        if (!v) { ui.cells(row, [l.day, '그날 자료 없음']); row.cells[1].colSpan = 9; return; }
+        cum += v.total;
+        ui.cells(row, [l.day, ui.cnt(v.buys) + ' · ' + ui.cnt(v.sells), ui.krw(v.turnover, false), ui.krw(v.real, true), ui.krw(v.unreal, true), ui.krw(v.fee, true),
+          ui.krw(v.spread, true), ui.krw(v.total, true), v.turnover ? ui.bp(v.total / v.turnover * 1e4) : '–', ui.krw(cum, true)]);
+      });
+    } else {
+      body = ui.head($('pdDays'), ['날짜', '체결', '거래대금', '호가 수익', '반대쪽 맞추기', '맞추기 전 변동', '맞출 때 비용', '맞춘 뒤 변동', '그날 합계', '체결 1억 원당', '누적', '헷지 없이 그대로', '체결 종목 순잔고']);
+      ls.forEach(function (l) {
+        var v = l.v, row = body.insertRow();
+        if (!v) { ui.cells(row, [l.day, '그날 자료 없음']); row.cells[1].colSpan = 12; return; }
+        cum += v.total;
+        ui.cells(row, [l.day, ui.cnt(v.n) + '회' + (v.queue ? '' : ' · 닿으면 전량'), ui.krw(v.turnover, false), ui.krw(v.edge, true), ui.krw(v.flat, true), ui.krw(v.pre, true),
+          ui.krw(v.cost, true), ui.krw(v.post, true), ui.krw(v.total, true), per(v.total, v.turnover), ui.krw(cum, true), ui.krw(v.solo, true), qty(v.netA)]);
+      });
+    }
+    var notes = $('pdNotes'); notes.textContent = '';
+    [k === 'sim' ? '날마다 0 에서 시작합니다(그날 잔량은 그날 끝 rNAV 로 평가 — 하루 탭의 합계와 같은 값). 날을 넘겨 잔고를 들고 가지 않습니다.'
+      : '날마다 0 에서 시작합니다(하루 탭과 같은 값). 날을 넘겨 쌓이는 잔고 · 설정/환매 묶음은 학습 탭의 ETF 교차 헷지 주제에서 봅니다.',
+    '체결은 실제 기록이 아니라 가정입니다(하루 탭과 같은 규칙).',
+    k === 'sim' && $('pdEtf').value === 'ALL' ? '지수형 종목 합 — 그날 자료가 있는 지수형 종목을 모두 더한 값입니다(날마다 종목 수가 다를 수 있음). TIME 액티브 2종목은 빼고, 종목으로 골라 따로 봅니다.' : null,
+    k === 'sim' && have.some(function (l) { return l.v.rec; }) ? '※ 이 종목은 지수를 그대로 따르지 않아 앱 rNAV 기록을 호가 중심으로 씁니다. 기록이 시장가와 벌어진 날은 우리 호가가 시장을 넘어서 체결이 몰려 하루 금액이 수십억으로 튑니다 — 손익 크기를 그대로 믿지 마세요.' : null,
+    d.skipped && d.skipped.length ? '계산하지 못한 날 — ' + d.skipped.join(' · ') : null].forEach(function (t) { if (t) notes.appendChild(ui.el('li', null, t)); });
+  }
+  function chart(host, days, series) {
+    var N = days.length, tip = host.querySelector('.tip') || ui.el('div', 'tip num');
+    var W = Math.max(280, host.clientWidth), H = 280, wide = W >= 600, m = { l: 58, r: wide ? 150 : 14, t: 16, b: 26 }, pw = W - m.l - m.r, ph = H - m.t - m.b, lo = 0, hi = 0, h = [];
+    series.forEach(function (s) { s.values.forEach(function (v) { if (v < lo) lo = v; if (v > hi) hi = v; }); });
+    if (hi === lo) hi = lo + 1;
+    var ticks = ui.niceTicks(lo, hi, 4);
+    lo = Math.min(lo, ticks[0]); hi = Math.max(hi, ticks[ticks.length - 1]);
+    var X = function (i) { return m.l + (N > 1 ? i / (N - 1) : 0.5) * pw; }, Y = function (v) { return m.t + (hi - v) / (hi - lo) * ph; };
+    h.push('<svg viewBox="0 0 ' + W + ' ' + H + '" height="' + H + '" font-family="var(--font)" font-size="11">');
+    ticks.forEach(function (v) {
+      var y = Y(v).toFixed(1);
+      h.push('<line x1="' + m.l + '" x2="' + (m.l + pw) + '" y1="' + y + '" y2="' + y + '" stroke="' + (v === 0 ? 'var(--muted)' : 'var(--grid)') + '" stroke-width="1"/>');
+      h.push('<text x="' + (m.l - 8) + '" y="' + (Y(v) + 3.5).toFixed(1) + '" text-anchor="end" fill="var(--muted)">' + ui.axis(v) + '</text>');
+    });
+    var every = Math.max(1, Math.ceil(N / Math.max(1, Math.floor(pw / 46))));
+    days.forEach(function (d, i) {
+      if (i % every && i !== N - 1) return;
+      h.push('<text x="' + X(i).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" fill="var(--muted)">' + d.slice(5) + '</text>');
+    });
+    series.forEach(function (s) {
+      var path = s.values.map(function (v, i) { return (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); }).join('');
+      h.push('<path d="' + path + '" fill="none" stroke="' + s.color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>');
+      s.values.forEach(function (v, i) { h.push('<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="3" fill="' + s.color + '" stroke="var(--surface)" stroke-width="1.5"/>'); });
+    });
+    var ends = series.map(function (s) { var y = Y(s.values[N - 1]); return { s: s, y: y, ly: y }; });
+    if (wide && ends.length === 2 && Math.abs(ends[0].ly - ends[1].ly) < 32) {
+      var mid = (ends[0].ly + ends[1].ly) / 2, up = ends[0].ly <= ends[1].ly ? 0 : 1;
+      ends[up].ly = mid - 16; ends[1 - up].ly = mid + 16;
+    }
+    ends.forEach(function (e) {
+      if (!wide) return;
+      var cx = X(N - 1);
+      e.ly = Math.max(m.t + 10, Math.min(m.t + ph - 12, e.ly));
+      h.push('<text x="' + (cx + 13).toFixed(1) + '" y="' + (e.ly - 2).toFixed(1) + '" fill="var(--ink-2)" font-size="11.5">' + e.s.name + '</text>');
+      h.push('<text x="' + (cx + 13).toFixed(1) + '" y="' + (e.ly + 12).toFixed(1) + '" fill="var(--ink)" font-size="12" font-weight="600">' + ui.krw(e.s.values[N - 1], true) + '</text>');
+    });
+    h.push('<g class="hov" visibility="hidden"><line class="cx" y1="' + m.t + '" y2="' + (m.t + ph) + '" stroke="var(--muted)" stroke-width="1"/></g></svg>');
+    host.innerHTML = h.join('');
+    tip.hidden = true; host.appendChild(tip);
+    if (host._i == null || host._i >= N) host._i = N - 1;
+    var at = function (i) {
+      var x = X(i), g = host.querySelector('.hov'), ln = g.querySelector('.cx');
+      host._i = i;
+      g.setAttribute('visibility', 'visible'); ln.setAttribute('x1', x); ln.setAttribute('x2', x);
+      tip.textContent = '';
+      tip.appendChild(ui.el('div', 't', days[i] + ' 까지'));
+      series.forEach(function (s) {
+        var r = ui.el('div', 'r'), key = ui.el('span', 'key');
+        key.style.setProperty('--c', s.color);
+        r.appendChild(key); r.appendChild(ui.el('b', null, ui.krw(s.values[i], true))); r.appendChild(ui.el('span', 'n', s.name));
+        tip.appendChild(r);
+      });
+      tip.hidden = false;
+      var left = x + 12;
+      if (left + tip.offsetWidth > W - 4) left = x - 12 - tip.offsetWidth;
+      tip.style.left = Math.max(4, left) + 'px';
+    };
+    var off = function () { host.querySelector('.hov').setAttribute('visibility', 'hidden'); tip.hidden = true; };
+    host.onpointermove = function (ev) { at(Math.round(Math.max(0, Math.min(1, (ev.clientX - host.getBoundingClientRect().left - m.l) / pw)) * (N - 1))); };
+    host.onpointerleave = off; host.onblur = off;
+    host.onfocus = function () { at(host._i); };
+    host.onkeydown = function (ev) {
+      var s = ev.key === 'ArrowLeft' ? -1 : (ev.key === 'ArrowRight' ? 1 : 0);
+      if (!s) return;
+      ev.preventDefault();
+      at(Math.max(0, Math.min(N - 1, host._i + s)));
+    };
+  }
+  function stop() { if (running) { seq++; running = false; $('pdRecalc').textContent = '지금 조건으로 다시 계산'; } }
+  async function recalc() {
+    if (running) { stop(); status('다시 계산을 멈췄습니다'); return; }
+    var git = env.git();
+    if (!git) { status('깃 연결 필요 · 시뮬레이터 탭', true); return; }
+    var k = kind(), cond = k === 'sim' ? env.simCond() : env.crossCond(), my = ++seq;
+    var groups = env.groups().filter(function (g) { return DATE.test(g.label); }).slice().sort(function (a, b) { return a.label < b.label ? -1 : 1; });
+    if (!groups.length) { status('깃에 날짜별 자료가 없습니다', true); return; }
+    var out = { kind: k, cond: cond, days: [], skipped: [], made: '' };
+    running = true; $('pdRecalc').textContent = '멈춤';
+    try {
+      for (var gi = 0; gi < groups.length; gi++) {
+        var g = groups[gi], list = [];
+        for (var fi = 0; fi < g.files.length; fi++) {
+          var f = g.files[fi];
+          status('다시 계산 ' + (gi + 1) + ' / ' + groups.length + ' · ' + g.label + ' 받는 중 ' + (fi + 1) + '/' + g.files.length);
+          var bytes = await G.fetchZip(git, f, null, null);
+          if (my !== seq) return;
+          list.push({ name: f.name, size: bytes.length, read: (function (b) { return function (a, z) { return Promise.resolve(b.subarray(a, z)); }; })(bytes) });
+        }
+        var cat = await L.openZips(list);
+        for (var di = 0; di < cat.days.length; di++) {
+          var day = cat.days[di], info = L.dayInfo(cat, day);
+          if (!info.ok) { out.skipped.push(day + ' ' + info.why); continue; }
+          status('다시 계산 ' + (gi + 1) + ' / ' + groups.length + ' · ' + day + ' 계산 중');
+          var ds = await L.loadDay(cat, day), nm = {};
+          if (my !== seq) return;
+          ds.etf.forEach(function (e) { nm[e.code] = e.name; });
+          var item = { day: day, names: nm };
+          item[k] = k === 'sim' ? PC.simDay(ds, cond) : PC.crossDay(ds, cond);
+          out.days.push(item);
+          out.days.sort(function (a, b) { return a.day < b.day ? -1 : 1; });
+          mine[k] = out;
+          if (kind() === k) { fillPick(); draw(); }
+          await new Promise(function (res) { setTimeout(res, 0); });   
+        }
+      }
+      out.made = new Date().toLocaleTimeString('ko-KR', { hour12: false, timeZone: 'Asia/Seoul' });
+      running = false; $('pdRecalc').textContent = '지금 조건으로 다시 계산';
+      if (kind() === k) { fillPick(); draw(); }
+      status('지금 조건으로 다시 계산 끝 · ' + out.days.length + '일' + (out.skipped.length ? ' · 못 한 날 ' + out.skipped.length : ''));
+    } catch (err) {
+      if (my !== seq) return;
+      running = false; $('pdRecalc').textContent = '지금 조건으로 다시 계산';
+      status(err.message, true);
+    }
+  }
+  root.PeriodView = { mount: mount, show: show, draw: draw, stop: stop };
+})(window);
+</script>
+<script>
 (function () {
   'use strict';
-  var S = window.HedgeSim, L = window.TickZip, G = window.TickGit, Seal = window.Seal, LearnView = window.LearnView, CrossView = window.CrossView, TiltView = window.TiltView;
+  var S = window.HedgeSim, L = window.TickZip, G = window.TickGit, Seal = window.Seal, LearnView = window.LearnView, CrossView = window.CrossView, TiltView = window.TiltView, PeriodView = window.PeriodView;
   var DS = null;        
   var qsCache = {};
   var STEP = S.FIX.step, LEVELS = S.FIX.levels, FEE_USD = S.FIX.feeUsd;
@@ -2715,13 +3067,21 @@ tr.gap td { color: var(--muted); text-align: center; }
     for (k in over) p[k] = over[k];
     return S.simulate(e.s, DS.fut[e.fut].s, DS.usd.s, p);
   }
+  function simCond() {
+    var picked = document.querySelector('input[name="basis"]:checked');
+    return { basis: picked ? picked.value : 'm', dist: DISTS[+distSel.value], lagQ: +$('lagQ').value, lagF: +$('lagF').value, lagU: +$('lagU').value,
+      adjBp: +$('adj').value, ratioF: +$('ratioF').value, ratioU: +$('ratioU').value, tClose: +$('tClose').value,
+      hmode: +$('hmode').value, wait: +$('wait').value };
+  }
+  var BASIS_LABELS = { m: '선물 · 환 재계산', i: 'rNAV 지수형', r: '재조립' };
+  function simText(c) {
+    return '호가 기준 ' + (BASIS_LABELS[c.basis] || c.basis) + ' · 호가 간격 ' + c.dist + 'bp · 호가 갱신 지연 ' + c.lagQ + '초 · 주문 지연 지수선물 ' + c.lagF + '초 · 달러선물 ' + c.lagU +
+      '초 · 헷지비율 ' + c.ratioF + ' · ' + c.ratioU + '% · 잔여 헷지 ' + clock(c.tClose) + ' · ' + HMODES[c.hmode] + (c.hmode === 1 || c.hmode === 2 ? ' · 대기 ' + c.wait + '초' : '');
+  }
   function run() {
     if (!DS) return;
     var e = DS.etf.filter(function (x) { return x.code === sel.value; })[0] || DS.etf[0];
-    var picked = document.querySelector('input[name="basis"]:checked');
-    var c = { basis: picked ? picked.value : 'm', dist: DISTS[+distSel.value], lagQ: +$('lagQ').value, lagF: +$('lagF').value, lagU: +$('lagU').value,
-      adjBp: +$('adj').value, ratioF: +$('ratioF').value, ratioU: +$('ratioU').value, tClose: +$('tClose').value,
-      hmode: +$('hmode').value, wait: +$('wait').value };
+    var c = simCond();
     $('wait').disabled = c.hmode !== 1 && c.hmode !== 2;
     $('ratioFo').textContent = c.ratioF + '%'; $('ratioUo').textContent = c.ratioU + '%';
     $('lagQo').textContent = c.lagQ.toFixed(1) + '초'; $('lagFo').textContent = c.lagF.toFixed(1) + '초'; $('lagUo').textContent = c.lagU.toFixed(1) + '초';
@@ -3179,6 +3539,7 @@ tr.gap td { color: var(--muted); text-align: center; }
       git = cfg; gitGroups = groups; gitStore(cfg);
       $('gitForm').hidden = true;
       if (!quiet || !DS) status('깃 연결 · ' + cfg.repo + ' · ' + cfg.branch + ' · 자료 ' + groups.length + '묶음');
+      if (!$('viewPeriod').hidden) PeriodView.show();
     } catch (err) {
       if (mine !== seq) return;
       git = null; gitGroups = [];
@@ -3231,12 +3592,15 @@ tr.gap td { color: var(--muted); text-align: center; }
   window.addEventListener('resize', function () {
     clearTimeout(rz);
     rz = setTimeout(function () {
-      if (!$('viewLearn').hidden) lnDraw(); else if (!$('viewCross').hidden) CrossView.draw(); else if (!$('viewTilt').hidden) TiltView.draw(); else if (last) { draw(); rpDraw(); }
+      if (!$('viewLearn').hidden) lnDraw(); else if (!$('viewCross').hidden) CrossView.draw(); else if (!$('viewTilt').hidden) TiltView.draw();
+      else if (!$('viewPeriod').hidden) PeriodView.draw(); else if (last) { draw(); rpDraw(); }
     }, 120);
   });
   var ui = { $: $, el: el, krw: krw, bp: bp, cnt: cnt, clock: clock, head: head, cells: cells, stat: stat, niceTicks: niceTicks, lineChart: lineChart, px: px, axis: axis };
   CrossView.mount(ui, function () { return DS; });
   TiltView.mount(ui, function () { return git; });
+  PeriodView.mount(ui, { git: function () { return git; }, groups: function () { return gitGroups; }, simCond: simCond, crossCond: CrossView.cond,
+    simText: simText, crossText: CrossView.condText });
   var learn = { pass: null, res: null, st: null, tilt: null, timer: 0, seq: 0 };
   function lnStatus(text, err) { var s = $('lnStatus'); s.textContent = text; s.classList.toggle('err', !!err); }
   function lnLock() {
@@ -3305,12 +3669,13 @@ tr.gap td { color: var(--muted); text-align: center; }
   $('lnRefresh').addEventListener('click', function () { if (learn.pass) lnLoad(); });
   $('lnEtf').addEventListener('change', lnDraw);
   $('ln5B').addEventListener('change', lnDraw);   
-  var TABS = { sim: ['tabSim', 'viewSim'], cross: ['tabCross', 'viewCross'], tilt: ['tabTilt', 'viewTilt'], learn: ['tabLearn', 'viewLearn'] };
+  var TABS = { sim: ['tabSim', 'viewSim'], cross: ['tabCross', 'viewCross'], period: ['tabPeriod', 'viewPeriod'], tilt: ['tabTilt', 'viewTilt'], learn: ['tabLearn', 'viewLearn'] };
   function showTab(name) {
     Object.keys(TABS).forEach(function (k) { $(TABS[k][0]).setAttribute('aria-selected', k === name ? 'true' : 'false'); $(TABS[k][1]).hidden = k !== name; });
     lnLock(); TiltView.lock();
     if (name !== 'sim') rpStop();
-    if (name === 'learn') $('lnPass').focus(); else if (name === 'tilt') $('tlPass').focus(); else if (name === 'cross') CrossView.show(); else if (last) { draw(); rpDraw(); }
+    if (name === 'learn') $('lnPass').focus(); else if (name === 'tilt') $('tlPass').focus(); else if (name === 'cross') CrossView.show();
+    else if (name === 'period') PeriodView.show(); else if (last) { draw(); rpDraw(); }
   }
   Object.keys(TABS).forEach(function (k) { $(TABS[k][0]).addEventListener('click', function () { showTab(k); }); });
   var sample = $('tickdata').textContent.trim();
