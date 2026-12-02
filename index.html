@@ -3661,13 +3661,14 @@ tr.gap td { color: var(--muted); text-align: center; }
   function daysOf() {
     var t = topic().key, s = sheet();
     if (t === 'sim') return s ? s.days.filter(function (x) { return (x.sim || []).some(function (r) { return r.total != null; }); }).map(function (x) { return x.day; }) : [];
-    if (t === 'cross') return s ? s.days.filter(function (x) { return x.cross; }).map(function (x) { return x.day; }) : [];
+    if (t === 'cross') return s ? s.days.filter(function (x) { return x.cross && x.cross.length; }).map(function (x) { return x.day; }) : [];
     if (!learn.res) return [];
     if (t === 'speed') return learn.res.days.filter(function (d) { return learn.days[d] && learn.days[d].fast; });
     if (t === 'hedge') return learn.res.hedge ? (learn.res.hedge.dayList || learn.res.days).slice() : [];
     if (t === 'un') return learn.res.days.filter(function (d) { return learn.days[d] && learn.days[d].etfs.some(function (e) { return e.un; }); });
     if (t === 'pick') { var g = learn.res.fast && learn.res.fast.pick.groups[$('pdEtf').value === TIGER ? 'tiger' : 'rest']; return g ? g.tests.map(function (x) { return x.day; }) : []; }
     if (t === 'tilt') return tiltDays().map(function (d) { return d.us; });
+    if (t === 'xl') return learn.res.days.filter(function (d) { return learn.days[d] && learn.days[d].cross && learn.days[d].cross.pairs.length; });
     return learn.res.days.slice();
   }
   function fillSel(sel, list, keep, dflt) {
