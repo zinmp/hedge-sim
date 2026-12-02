@@ -2747,7 +2747,7 @@ tr.gap td { color: var(--muted); text-align: center; }
       var r = S.simulate(e.s, ds.fut[e.fut].s, ds.usd.s, cur.p), x = r.end, st = r.stats;
       return { code: e.code, name: e.name, fut: e.fut, rec: !!cur.rec, fill: cur.queue ? 'queue' : 'touch', n: st.n, buys: r0(st.buys), sells: r0(st.sells), turnover: r0(st.turnover),
         total: r0(x.total), real: r0(x.realized), unreal: r0(x.unreal), fee: r0(-x.fee), spread: r0(st.spread), ctrF: st.ctrF, ctrU: st.ctrU,
-        mkt: e.mktAmt ? r0(e.mktAmt) : null };
+        mkt: e.mktAmt ? r0(e.mktAmt) : null, from: r0(x.t0) };   
     });
   }
   function crossDay(ds, c) {
@@ -2758,7 +2758,7 @@ tr.gap td { color: var(--muted); text-align: center; }
         if (c.fill === 1 && !r.queue) return;
         out.push({ a: A.code, b: B.code, queue: !!r.queue, n: r.n, buys: r0(r.buys), sells: r0(r.sells), turnover: r0(r.turnover), total: r0(r.total),
           edge: r0(P.edge), flat: r0(P.flat), pre: r0(P.pre), cost: r0(P.cost), post: r0(P.post), solo: r0(r.solo), hedgeAmt: r0(r.hedgeAmt),
-          netA: r0(r.netA), posB: r0(r.posB) });
+          netA: r0(r.netA), posB: r0(r.posB), from: A.s && A.s.n ? r0(A.s.t[0]) : null });
       });
     });
     return out;
@@ -2776,9 +2776,9 @@ tr.gap td { color: var(--muted); text-align: center; }
     if (code !== 'ALL') return rows.filter(function (r) { return r.code === code && counted(r); })[0] || null;
     var use = rows.filter(function (r) { return !r.rec && counted(r); });
     if (!use.length) return null;
-    var o = { code: 'ALL', name: '지수형 종목 합', mkt: 0, count: use.length };
+    var o = { code: 'ALL', name: '지수형 종목 합', mkt: 0, count: use.length, from: 0 };
     SIM_KEYS.forEach(function (k) { o[k] = 0; });
-    use.forEach(function (r) { SIM_KEYS.forEach(function (k) { o[k] += r[k]; }); o.mkt += r.mkt || 0; });
+    use.forEach(function (r) { SIM_KEYS.forEach(function (k) { o[k] += r[k]; }); o.mkt += r.mkt || 0; if (r.from > o.from) o.from = r.from; });
     return o;
   }
   function crossLine(rows, a, b) { return rows.filter(function (r) { return r.a === a && r.b === b; })[0] || null; }
@@ -3712,6 +3712,7 @@ tr.gap td { color: var(--muted); text-align: center; }
     }
     fillDays();
   }
+  function dayTag(l) { return l.v && l.v.from > 1800 ? l.day + ' (반나절 ' + ui.clock(l.v.from) + '~)' : l.day; }
   function fillDays() {
     var ds = daysOf(), day = daily(), opts = ds.map(function (d) { return [d, d]; }), last = ds[ds.length - 1] || '';
     $('pdDayCtl').hidden = !day; $('pdRangeCtl').hidden = day;
@@ -3764,7 +3765,7 @@ tr.gap td { color: var(--muted); text-align: center; }
         chart: { cum: true, series: [{ name: '합계 누적', values: have.map(function (l) { return l.v.total; }) }, { name: '확정 손익 누적', values: have.map(function (l) { return l.v.real; }) }], days: have.map(function (l) { return l.day; }) },
         table: { cap: '날짜별', head: ['날짜', '매수 · 매도 체결', '거래대금', '확정', '평가', '해외선물 수수료', '헷지 호가 비용', '그날 합계', '거래대금 대비', '누적'],
           rows: lines.map(function (l) { var x = l.v; if (!x) return [l.day, '체결 건별 자료 없음 — 계산 안 함']; cum += x.total;
-            return [l.day, ui.cnt(x.buys) + ' · ' + ui.cnt(x.sells), ui.krw(x.turnover, false), won(x.real), won(x.unreal), won(x.fee), won(x.spread), won(x.total), x.turnover ? ui.bp(x.total / x.turnover * 1e4) : '–', won(cum)]; }) },
+            return [dayTag(l), ui.cnt(x.buys) + ' · ' + ui.cnt(x.sells), ui.krw(x.turnover, false), won(x.real), won(x.unreal), won(x.fee), won(x.spread), won(x.total), x.turnover ? ui.bp(x.total / x.turnover * 1e4) : '–', won(cum)]; }) },
         notes: [noBook, code === 'ALL' ? '지수형 종목 합 — TIME 액티브 2종목은 빼고(앱 rNAV 기록 기준), 종목으로 골라 따로 봅니다.' : null, '날마다 0 에서 시작합니다(하루 탭과 같은 값) · 평가 = ' + markText + '.'] };
     },
     cross: function (list, code, nm) {
@@ -3784,7 +3785,7 @@ tr.gap td { color: var(--muted); text-align: center; }
         chart: { cum: true, series: [{ name: '교차 헷지 누적', values: have.map(function (l) { return l.v.total; }) }, { name: '헷지 없이 그대로 누적', values: have.map(function (l) { return l.v.solo; }) }], days: have.map(function (l) { return l.day; }) },
         table: { cap: '날짜별', head: ['날짜', '체결', '거래대금', '호가 수익', '반대쪽 맞추기', '맞추기 전 변동', '맞출 때 비용', '맞춘 뒤 변동', '그날 합계', '체결 1억 원당', '누적', '헷지 없이 그대로', '체결 종목 순잔고'],
           rows: lines.map(function (l) { var x = l.v; if (!x) return [l.day, '그날 자료 없음']; cum += x.total;
-            return [l.day, ui.cnt(x.n) + '회' + (x.queue ? '' : ' · 닿으면 전량'), ui.krw(x.turnover, false), won(x.edge), won(x.flat), won(x.pre), won(x.cost), won(x.post), won(x.total), per(x.total, x.turnover), won(cum), won(x.solo), qty(x.netA)]; }) },
+            return [dayTag(l), ui.cnt(x.n) + '회' + (x.queue ? '' : ' · 닿으면 전량'), ui.krw(x.turnover, false), won(x.edge), won(x.flat), won(x.pre), won(x.cost), won(x.post), won(x.total), per(x.total, x.turnover), won(cum), won(x.solo), qty(x.netA)]; }) },
         notes: ['날마다 0 에서 시작합니다(하루 탭과 같은 값). 날을 넘겨 쌓이는 잔고 · 설정/환매는 주제 \'ETF 교차 헷지(잔고 이월 · 설정/환매)\'에서 봅니다.'] };
     },
     lead: function (list, code, nm) {
