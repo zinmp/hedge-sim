@@ -952,6 +952,7 @@ tr.gap td { color: var(--muted); text-align: center; }
     }
     var sim = { ev: ev, cum: cum, fills: fills, orders: orders, etf: etf, queue: !!p.book };
     var times = [], total = [], real = [], ask = [], bid = [], maxInv = 0, st = null, ie = 0, last = false;
+    var covNum = 0, covDen = 0;
     for (var T = sp.t0; !last; T += p.step) {
       if (T >= tEnd) { T = tEnd; last = true; }
       st = stateAt(sim, fut, usd, p, T);
@@ -959,6 +960,7 @@ tr.gap td { color: var(--muted); text-align: center; }
       times.push(T); total.push(st.total); real.push(st.realized);
       ask.push((etf.a[ie] / st.nav - 1) * 1e4); bid.push((etf.b[ie] / st.nav - 1) * 1e4);
       if (Math.abs(st.etf.net * st.nav) > maxInv) maxInv = Math.abs(st.etf.net * st.nav);
+      if (T < p.tClose && st.etf.net) { covNum += -Math.sign(st.etf.net) * st.fut.net * p.qty; covDen += Math.abs(st.etf.net); }
     }
     sim.times = times; sim.total = total; sim.real = real; sim.ask = ask; sim.bid = bid; sim.parts = st.parts;
     sim.end = {
@@ -969,7 +971,7 @@ tr.gap td { color: var(--muted); text-align: center; }
     sim.stats = {
       n: nb + ns, buys: nb, sells: ns, turnover: fillAmt,   
       ctrF: st.fut.bq + st.fut.sq, ctrU: st.usd.bq + st.usd.sq, spread: spF * st.X + spU, maxInv: maxInv,
-      lim: nLim, chase: nChase
+      lim: nLim, chase: nChase, covNum: covNum, covDen: covDen
     };
     return sim;
   }
@@ -1748,6 +1750,11 @@ tr.gap td { color: var(--muted); text-align: center; }
     if (c.next) host.appendChild(ui.el('p', 'cap', '더 볼 것 — ' + c.next));
   }
   var TIGER = '133690';
+  function coverNote(ex, baseRow) {
+    if (!ex || ex.cover == null) return null;
+    return '※ 계약은 1계약 단위로 버리므로 "95%" 는 정한 값이고, 실제 장중 헷지 비율은 평균 ' + pct(ex.cover) +
+      (baseRow && baseRow.cover != null ? '(100% 로 정하면 ' + pct(baseRow.cover) + ')' : '') + ' 였습니다. 잔량이 작을 때는 95% 도 헷지 0 이 됩니다.';
+  }
   function tick(v, d) { return v == null ? '–' : (v > 0 ? '+' : (v < 0 ? '−' : '')) + Math.abs(v).toFixed(d == null ? 2 : d) + '틱'; }
   function fastPart(ui, res, code, names) {
     var $ = ui.$, fx = res.fast, body, box;
@@ -1903,8 +1910,9 @@ tr.gap td { color: var(--muted); text-align: center; }
       head: hg.best ? '장중에는 ' + hg.best.ratio + '% 만 헷지하고 ' + ui.clock(hg.best.close) + ' 에 나머지를 하는 조합이 가장 좋았습니다.'
         : '아직 추천을 내지 않습니다 — ' + hg.minDays + '일 치가 쌓여야 합니다(지금 ' + hg.days + '일).',
       points: [baseRow ? '체결될 때마다 전부(100%) 헷지하면 하루 손익은 ' + ui.krw(baseRow.mean, true) + ' 입니다(전 종목 합).' : '체결 건별 자료(시세망)가 있는 날이 아직 없어 계산하지 못했습니다.',
-        ex ? '95% 만 헷지하면 선물 수수료 · 호가 비용을 하루 ' + ui.krw(ex.saving, false) + ' 아끼지만, 헷지 안 된 물량 때문에 손익이 하루 ' + ui.krw(ex.risk, false) + ' 쯤 흔들립니다' +
+        ex ? '95% 로 정해 두면 선물 수수료 · 호가 비용을 하루 ' + ui.krw(ex.saving, false) + ' 아끼지만, 헷지 안 된 물량 때문에 손익이 하루 ' + ui.krw(ex.risk, false) + ' 쯤 흔들립니다' +
           (ex.saving > 0 ? '(아끼는 돈의 ' + ui.cnt(ex.risk / ex.saving) + '배).' : '.') : null,
+        coverNote(ex, baseRow),
         hg.best ? null : '하루 이틀 자료에서 덜 헷지한 쪽이 좋아 보이는 것은 대부분 "방향 운"입니다 — 헷지 안 한 물량이 마침 유리한 쪽으로 움직였을 뿐입니다.'],
       next: hg.best ? '날이 더 쌓여도 같은 조합이 남는지.' : '추천까지 ' + Math.max(0, hg.minDays - hg.days) + '일 치가 더 필요합니다.' };
     var cx = res.cross, ca = null, cb = null, cp = null, cMain = null, cLim = null, mates = [];
@@ -2054,6 +2062,7 @@ tr.gap td { color: var(--muted); text-align: center; }
     say(ui, $('ln4Say'), [
       ex ? '장중에는 95% 만 헷지하고 ' + ui.clock(hg.base.close) + ' 에 나머지를 한꺼번에 하는 경우를 예로 들면 — 이 자료에서 손익이 ' + ui.krw(ex.mean, true) + ' 로 나온 것 중 ' + ui.krw(ex.direction, true) +
         ' 은 "방향 운"입니다. 헷지 안 한 물량이 마침 유리한 쪽으로 움직였을 뿐이고, 반대로 움직인 날은 그만큼 잃습니다.' : null,
+      coverNote(ex, baseRow),
       '아래 그림에서 오른쪽 위로 갈수록 "비용은 아끼지만 위험한" 조합입니다. 추천은 하루 손익에서 흔들림을 뺀 값이 가장 큰 조합으로 고릅니다.',
       hg.best ? null : '※ 하루 이틀로는 방향 운이 결과를 정해 버리므로, ' + hg.minDays + '일 치가 쌓이기 전에는 표의 "손익 − 흔들림" 순서를 믿지 않습니다.'
     ]);
@@ -2068,10 +2077,10 @@ tr.gap td { color: var(--muted); text-align: center; }
         return { x: r.risk, y: r.saving, kind: isBase(r) ? 'base' : (isBest(r) ? 'best' : ''), label: r.close === hg.base.close ? r.ratio + '%' : '', title: '장중 ' + r.ratio + '% · 나머지 ' + ui.clock(r.close),
           rows: [{ name: '아낀 비용', value: ui.krw(r.saving, true) }, { name: '손익 흔들림', value: ui.krw(r.risk, false) }, { name: '방향 운', value: ui.krw(r.direction, true) }, { name: '하루 손익', value: ui.krw(r.mean, true) }] };
       }) });
-    body = ui.head($('ln4Table'), ['장중 헷지 비율', '나머지 헷지 시각', '하루 손익', '아낀 비용', '방향 운', '손익 흔들림', '장중 최대 하락', '손익 − 흔들림']);
+    body = ui.head($('ln4Table'), ['장중 헷지 비율(정한 값)', '실제 장중 헷지 비율', '나머지 헷지 시각', '하루 손익', '아낀 비용', '방향 운', '손익 흔들림', '장중 최대 하락', '손익 − 흔들림']);
     hg.rows.forEach(function (r) {
       var row = body.insertRow(); if (isBase(r) || isBest(r)) row.className = 'pick';
-      ui.cells(row, [r.ratio + '%', ui.clock(r.close), ui.krw(r.mean, true), ui.krw(r.saving, true), ui.krw(r.direction, true), ui.krw(r.risk, false), ui.krw(r.mdd, false), ui.krw(r.score, true)]);
+      ui.cells(row, [r.ratio + '%', r.cover != null ? pct(r.cover) : '–', ui.clock(r.close), ui.krw(r.mean, true), ui.krw(r.saving, true), ui.krw(r.direction, true), ui.krw(r.risk, false), ui.krw(r.mdd, false), ui.krw(r.score, true)]);
     });
     box = $('ln5Stats'); box.textContent = '';
     $('ln5Body').hidden = !cp;
@@ -2145,7 +2154,7 @@ tr.gap td { color: var(--muted); text-align: center; }
     BASES.forEach(function (b, i) { opt($('xBasis'), b[1], b[0], i === 0); });
     ['xDistB', 'xDistA'].forEach(function (id) { DISTS.forEach(function (d) { opt($(id), d + 'bp', d, d === 0); }); });
     FILLS.forEach(function (f) { opt($('xFill'), f[1], f[0], f[0] === 1); });
-    X.QPOS.forEach(function (q, i) { opt($('xQpos'), QNAMES[i], q, q === 0.5); });
+    X.QPOS.forEach(function (q, i) { opt($('xQpos'), QNAMES[i], q, q === 1); });
     X.AMOUNTS.forEach(function (a) { opt($('xAmt'), amtName(a), a, a === 3e9); });
     FLATS.forEach(function (f, i) { opt($('xFlat'), f, i, i === 1); });
     X.FLAT_WAITS.forEach(function (w) { opt($('xFlatWait'), w + '초', w, w === 30); });
@@ -2677,8 +2686,8 @@ tr.gap td { color: var(--muted); text-align: center; }
   var node = typeof module !== 'undefined' && module.exports;
   var S = node ? require('./sim.js') : root.HedgeSim;
   var X = node ? require('./pair.js') : root.EtfPair;
-  var SIM0 = { basis: 'm', dist: 0, lagQ: 0, lagF: 3, lagU: 3, adjBp: 0, ratioF: 100, ratioU: 100, tClose: 22500, hmode: 0, wait: 10, tau: 60, fill: 1, qpos: 0.5, mark: 'mkt' };
-  var CROSS0 = { basis: 'm', dist: 0, distB: 0, distA: 0, lagQ: 0, fill: 1, qpos: 0.5, flat: 1, flatWait: 30, amount: 3e9, tHedge: 21600, mode: 0, wait: 60 };
+  var SIM0 = { basis: 'm', dist: 0, lagQ: 0, lagF: 3, lagU: 3, adjBp: 0, ratioF: 100, ratioU: 100, tClose: 22500, hmode: 0, wait: 10, tau: 60, fill: 1, qpos: 1, mark: 'mkt' };
+  var CROSS0 = { basis: 'm', dist: 0, distB: 0, distA: 0, lagQ: 0, fill: 1, qpos: 1, flat: 1, flatWait: 30, amount: 3e9, tHedge: 21600, mode: 0, wait: 60 };
   function r0(v) { return Math.round(v); }
   function simDay(ds, c) {
     var cache = {};
@@ -2696,6 +2705,7 @@ tr.gap td { color: var(--muted); text-align: center; }
     ds.etf.filter(function (e) { return !e.needRec; }).forEach(function (A) {
       X.partners(ds, A).forEach(function (B) {
         var r = X.simulate(ds, A, B, c, cache, fillsOf), P = r.parts;
+        if (c.fill === 1 && !r.queue) return;
         out.push({ a: A.code, b: B.code, queue: !!r.queue, n: r.n, buys: r0(r.buys), sells: r0(r.sells), turnover: r0(r.turnover), total: r0(r.total),
           edge: r0(P.edge), flat: r0(P.flat), pre: r0(P.pre), cost: r0(P.cost), post: r0(P.post), solo: r0(r.solo), hedgeAmt: r0(r.hedgeAmt),
           netA: r0(r.netA), posB: r0(r.posB) });
@@ -2855,7 +2865,7 @@ tr.gap td { color: var(--muted); text-align: center; }
           if (side * (o - entry) >= tk - 1e-9) { x = j; why = 1; break; }
           if (stop === 'tick' && side * (o - entry) <= -2 * tk + 1e-9) { x = j; why = 2; break; }
         }
-        var ox = side > 0 ? g.bid[x] : g.ask[x];
+        var ox = why === 1 ? entry + side * tk : (side > 0 ? g.bid[x] : g.ask[x]);
         res.push(r4(side * (ox - entry) / tk), Math.round(side * (ox - entry) * qty), why, x);
       });
       var my = side > 0 ? g.aq[k] : g.bq[k];
@@ -3010,14 +3020,14 @@ tr.gap td { color: var(--muted); text-align: center; }
   var X = typeof module !== 'undefined' && module.exports ? require('./pair.js') : root.EtfPair;
   var F = typeof module !== 'undefined' && module.exports ? require('./fastlearn.js') : root.FastLearn;
   var PC = typeof module !== 'undefined' && module.exports ? require('./periodcore.js') : root.PeriodCore;
-  var VERSION = 7;
+  var VERSION = 8;
   var CROSS = { amount: 3e9, wait: 60, main: 21600, blockTol: 0.03, blockMax: 12 };
   var LEAD = 5, LAG = 15, NL = LEAD + LAG + 1, D = 1 + 2 * NL;
   var HORIZONS = [1, 5, 10, 30, 60, 300], HOUR_H = 60, HOURS = 7;
   var PRED_H = [1, 3, 5, 10], PRED_USE = 3, TRAIN = 0.6, NF = 6, EMA = 600;
   var WAITS = [5, 30, 120], WAIT = 30, NB = 18, MOM_BP = 0.3, NS = 7;
   var RATIOS = [100, 95, 90, 85, 80, 70, 50], CLOSES = [19800, 21600, 22200, 22500], RISK_STEPS = 60, MIN_DAYS = 10;
-  var COND = { basis: 'm', dist: 0, lagQ: 0, lagF: 3, lagU: 3, adjBp: 0, ratioF: 100, ratioU: 100, tClose: 22500, hmode: 0, wait: 10, tau: 60, fill: 1, qpos: 0.5, mark: 'mkt' };
+  var COND = { basis: 'm', dist: 0, lagQ: 0, lagF: 3, lagU: 3, adjBp: 0, ratioF: 100, ratioU: 100, tClose: 22500, hmode: 0, wait: 10, tau: 60, fill: 1, qpos: 1, mark: 'mkt' };
   function arr(a) { return Array.prototype.slice.call(a); }
   function copyWith(p, over) { var q = {}, k; for (k in p) q[k] = p[k]; for (k in over) q[k] = over[k]; return q; }
   function brief(r) {
@@ -3185,18 +3195,20 @@ tr.gap td { color: var(--muted); text-align: center; }
     var etf = e.s, fut = ds.fut[e.fut].s, usd = ds.usd.s, p = cur.p, r = S.simulate(etf, fut, usd, p), maxW = WAITS[WAITS.length - 1], fl = r.fills;
     var b = new Float64Array(2 * NB * NS), w = WAITS.map(function () { return [0, 0, 0]; }), sq = [0, 0, 0], n = 0;
     fl.forEach(function (f, fi) {
-      var k = S.idxAt(etf.t, f.t), s = f.s, m, hit = -1, hitPx = 0, hitT = 0;
+      var k = S.idxAt(etf.t, f.t), s = f.s, m, opp = [];
       if (k + 1 >= etf.n || f.t + maxW > r.end.tEnd) return;
       var xA = s > 0 ? etf.b[k + 1] : etf.a[k + 1], A = s * (xA - f.p) / f.p * 1e4;
       for (m = fi + 1; m < fl.length && fl[m].t <= f.t + maxW; m++) {
-        if (fl[m].s === -s && fl[m].t > f.t) { hit = m; hitPx = fl[m].p; hitT = fl[m].t; break; }
+        if (fl[m].s === -s && fl[m].t > f.t) opp.push(fl[m]);
       }
-      var waitPnl = function (W) {
-        if (hit >= 0 && hitT <= f.t + W) return s * (hitPx - f.p) / f.p * 1e4;
-        var z = S.idxAt(etf.t, f.t + W);
-        return s * ((s > 0 ? etf.b[z] : etf.a[z]) - f.p) / f.p * 1e4;
+      var waitOf = function (W) {
+        var rem = f.q, pnl = 0, j;
+        for (j = 0; j < opp.length && rem > 0 && opp[j].t <= f.t + W; j++) { var take = Math.min(rem, opp[j].q); pnl += take * s * (opp[j].p - f.p); rem -= take; }
+        if (rem > 0) { var z = S.idxAt(etf.t, f.t + W); pnl += rem * s * ((s > 0 ? etf.b[z] : etf.a[z]) - f.p); }
+        return { bp: pnl / f.q / f.p * 1e4, done: rem <= 0 };
       };
-      WAITS.forEach(function (W, i) { w[i][0] += waitPnl(W); w[i][1] += hit >= 0 && hitT <= f.t + W ? 1 : 0; w[i][2]++; });
+      WAITS.forEach(function (W, i) { var x = waitOf(W); w[i][0] += x.bp; w[i][1] += x.done ? 1 : 0; w[i][2]++; });
+      var waitPnl = function (W) { return waitOf(W).bp; };
       var B = waitPnl(WAIT), T = f.t + WAIT, jf = S.idxAt(fut.t, f.t + p.lagF), ju = S.idxAt(usd.t, f.t + p.lagU);
       var Gx = s > 0 ? fut.b[jf] : fut.a[jf], Xx = s > 0 ? usd.b[ju] : usd.a[ju], Gm = S.midAt(fut, T), Xm = S.midAt(usd, T);
       var C = (s * (S.rnavAt(p, fut, usd, T) - f.p) - s * (Gm - Gx) * p.mult * Xm / p.qty - s * (Xm - Xx) * 10000 / p.fxLots - p.feeUsd * Xm / p.qty) / f.p * 1e4;
@@ -3212,10 +3224,11 @@ tr.gap td { color: var(--muted); text-align: center; }
     var out = [];
     RATIOS.forEach(function (ratio) {
       CLOSES.forEach(function (close) {
-        var c = { ratio: ratio, close: close, total: 0, fee: 0, spread: 0, turnover: 0, risk: 0, mdd: 0 }, path = null;
+        var c = { ratio: ratio, close: close, total: 0, fee: 0, spread: 0, turnover: 0, risk: 0, mdd: 0, cover: null }, path = null, cn = 0, cd = 0;
         curs.forEach(function (x) {
           var r = S.simulate(x.e.s, ds.fut[x.e.fut].s, ds.usd.s, copyWith(x.cur.p, { ratioF: ratio / 100, ratioU: ratio / 100, tClose: close }));
           c.total += r.end.total; c.fee += r.end.fee; c.spread += r.stats.spread; c.turnover += r.stats.turnover;
+          cn += r.stats.covNum; cd += r.stats.covDen;
           if (!path) path = r.total.slice(); else { path.length = Math.min(path.length, r.total.length); for (var i = 0; i < path.length; i++) path[i] += r.total[i]; }
         });
         if (path && path.length > 2 * RISK_STEPS) {
@@ -3226,6 +3239,7 @@ tr.gap td { color: var(--muted); text-align: center; }
           c.risk = Math.sqrt(v * inc.length);
           for (i = 0; i < path.length; i++) { if (path[i] > peak) peak = path[i]; if (peak - path[i] > c.mdd) c.mdd = peak - path[i]; }
         }
+        c.cover = cd > 0 ? Math.round(cn / cd * 1e4) / 1e4 : null;   
         out.push(c);
       });
     });
@@ -3240,11 +3254,12 @@ tr.gap td { color: var(--muted); text-align: center; }
         var cells = [], main = null;
         X.TIMES.forEach(function (t) {
           [0, 1].forEach(function (m) {
-            var r = X.simulate(ds, A, B, { basis: COND.basis, dist: COND.dist, lagQ: COND.lagQ, amount: CROSS.amount, tHedge: t, mode: m, wait: CROSS.wait }, cache, fillsOf), o = r.orders[0];
+            var r = X.simulate(ds, A, B, { basis: COND.basis, dist: COND.dist, lagQ: COND.lagQ, fill: COND.fill, qpos: COND.qpos, amount: CROSS.amount, tHedge: t, mode: m, wait: CROSS.wait }, cache, fillsOf), o = r.orders[0];
             cells.push([r0(r.total), r0(r.parts.edge), r0(r.parts.pre), r0(r.parts.cost), r0(r.parts.post), r0(r.hedgeAmt), r0(r.slipKrw), o ? o.how : -1]);
             if (t === CROSS.main && m === 0) main = r;
           });
         });
+        if (!main || !main.queue) return;   
         pairs.push({ a: A.code, b: B.code, nav: main.usedNav, depth: !!B.depth, turnover: r0(main.turnover), n: main.n, net: main.netA, pos: main.posB, cells: cells });
       });
       var s = A.s, i0 = S.idxAt(s.t, S.FIX.tStart), i1 = S.idxAt(s.t, S.FIX.tEnd), nav = X.navAt(A, S.FIX.tEnd);
@@ -3435,8 +3450,9 @@ tr.gap td { color: var(--muted); text-align: center; }
     if (hd.length) {
       var daily = hd.length >= 3, rows = hd[0].hedge.map(function (c, i) {
         var tot = hd.map(function (d) { return d.hedge[i].total; }), mean = avg(tot), k;
-        var o = { ratio: c.ratio, close: c.close, mean: mean, worst: Math.min.apply(null, tot), fee: 0, spread: 0, turnover: 0, intraday: 0, mdd: 0 };
-        hd.forEach(function (d) { var h = d.hedge[i]; o.fee += h.fee / hd.length; o.spread += h.spread / hd.length; o.turnover += h.turnover / hd.length; o.intraday += h.risk / hd.length; o.mdd = Math.max(o.mdd, h.mdd); });
+        var o = { ratio: c.ratio, close: c.close, mean: mean, worst: Math.min.apply(null, tot), fee: 0, spread: 0, turnover: 0, intraday: 0, mdd: 0, cover: null }, cv = [];
+        hd.forEach(function (d) { var h = d.hedge[i]; o.fee += h.fee / hd.length; o.spread += h.spread / hd.length; o.turnover += h.turnover / hd.length; o.intraday += h.risk / hd.length; o.mdd = Math.max(o.mdd, h.mdd); if (h.cover != null) cv.push(h.cover); });
+        o.cover = cv.length ? avg(cv) : null;   
         if (daily) { var v = 0; for (k = 0; k < tot.length; k++) v += (tot[k] - mean) * (tot[k] - mean) / (tot.length - 1); o.risk = Math.sqrt(v); } else o.risk = o.intraday;
         o.score = o.mean - o.risk;
         return o;
@@ -4142,7 +4158,7 @@ tr.gap td { color: var(--muted); text-align: center; }
   CLOSES.forEach(function (t, i) { var o = el('option', null, clock(t)); o.value = t; o.selected = i === CLOSES.length - 1; $('tClose').appendChild(o); });
   HMODES.forEach(function (t, i) { var o = el('option', null, t); o.value = i; $('hmode').appendChild(o); });
   WAITS.forEach(function (t) { var o = el('option', null, t + '초'); o.value = t; o.selected = t === 10; $('wait').appendChild(o); });
-  [['tau', TAUS, 60], ['fill', FILLS, 1], ['qpos', QPOS, 0.5], ['mark', MARKS, 'mkt']].forEach(function (x) {
+  [['tau', TAUS, 60], ['fill', FILLS, 1], ['qpos', QPOS, 1], ['mark', MARKS, 'mkt']].forEach(function (x) {
     x[1].forEach(function (v) { var o = el('option', null, v[1]); o.value = v[0]; o.selected = v[0] === x[2]; $(x[0]).appendChild(o); });
   });
   var last = null, fillPref = 1;   
